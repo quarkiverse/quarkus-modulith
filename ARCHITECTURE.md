@@ -169,7 +169,7 @@ CI builds on JDK 21 and builds every integration-test application as a native ex
 
 ## Coverage
 
-Every test JVM runs with the JaCoCo agent, and `@QuarkusIntegrationTest` passes it to the packaged jar through `quarkus.test.arg-line` (not to native executables, which cannot load it). The `coverage` module merges the data of all modules and fails `./mvnw verify` below 100% line or branch coverage, for the bundle and for every class, on both Quarkus lines. The only exclusion is generated code: the `*$$accessor` classes the Quarkus extension processor writes next to each build step class. A test in the coverage module rejects `@Generated` in hand-written sources.
+Every test JVM runs with the JaCoCo agent, and `@QuarkusIntegrationTest` passes it to the packaged jar through `quarkus.test.arg-line` (not to native executables, which cannot load it). The `coverage` module merges the data of all modules and fails `./mvnw verify` below 100% line or branch coverage, for the bundle and for every class, on both Quarkus lines. A `-Dnative` build skips the gate: it doesn't run the JVM tests of the integration tests, so its data is incomplete. The only exclusion is generated code: the `*$$accessor` classes the Quarkus extension processor writes next to each build step class. A test in the coverage module rejects `@Generated` in hand-written sources.
 
 ## Public API and the freeze
 

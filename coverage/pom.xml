@@ -777,4 +777,22 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <!--
+                A native build skips the JVM tests of the integration tests and native executables record no coverage,
+                so the data is incomplete. The gate runs in the JVM build only.
+            -->
+            <id>native-skips-coverage</id>
+            <activation>
+                <property>
+                    <name>native</name>
+                </property>
+            </activation>
+            <properties>
+                <jacoco.skip>true</jacoco.skip>
+            </properties>
+        </profile>
+    </profiles>
 </project>
