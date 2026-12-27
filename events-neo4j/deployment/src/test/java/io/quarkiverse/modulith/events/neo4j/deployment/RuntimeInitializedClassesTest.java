@@ -14,12 +14,13 @@ import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildI
 class RuntimeInitializedClassesTest {
 
     @Test
-    void defersTheVertxTlsContextManagerOnQuarkus4() {
+    void defersTheClassesHoldingNettyTlsObjects() {
         // act
         List<RuntimeInitializedClassBuildItem> classes = new EventsNeo4jProcessor().runtimeInitializedClasses();
 
         // assert
         assertThat(classes).extracting(RuntimeInitializedClassBuildItem::getClassName)
-                .containsExactly("io.vertx.core.internal.tls.SslContextManager");
+                .containsExactly("io.vertx.core.internal.tls.SslContextManager",
+                        "io.netty.handler.codec.http2.AbstractHttp2StreamChannel");
     }
 }
