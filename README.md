@@ -74,7 +74,7 @@ Import the BOM next to the Quarkus BOM. On Quarkus 3.40, use the Quarkus 3.40 BO
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-bom</artifactId>
-            <version>2.0.0.CR1</version>
+            <version>2.0.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
