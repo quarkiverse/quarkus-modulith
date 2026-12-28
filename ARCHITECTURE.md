@@ -159,7 +159,7 @@ Nothing in the runtime scans the classpath or reflects on application classes, w
 
 ## Compatibility
 
-The extension is built against Quarkus 4.0.0.CR1 with Java 21 bytecode. This branch releases the Quarkus 4 line (2.x); the Quarkus 3.40 line (1.x) is released from the `1.x` maintenance branch, which differs in three places:
+The extension is built against Quarkus 4.0.2.1 with Java 21 bytecode. This branch releases the Quarkus 4 line (2.x); the Quarkus 3.40 line (1.x) is released from the `1.x` maintenance branch, which differs in three places:
 
 1. Jackson. Quarkus 4 ships Jackson 3 (`tools.jackson`), Quarkus 3 Jackson 2. The JSON code sits behind `EventSerializer`; Moments registers its Jackson module through a customizer.
 2. Recording. Quarkus 4 deprecates `@Record` and `ExecutionTime` for `ServiceRegistrar`. This branch uses static-init services, `1.x` keeps recorders.
@@ -169,7 +169,7 @@ CI builds on JDK 21 and builds every integration-test application as a native ex
 
 ## Coverage
 
-Every test JVM runs with the JaCoCo agent, and `@QuarkusIntegrationTest` passes it to the packaged jar through `quarkus.test.arg-line` (not to native executables, which cannot load it). The `coverage` module merges the data of all modules and fails `./mvnw verify` below 100% line or branch coverage, for the bundle and for every class, on both Quarkus lines. The only exclusion is generated code: the `*$$accessor` classes the Quarkus extension processor writes next to each build step class. A test in the coverage module rejects `@Generated` in hand-written sources.
+Every test JVM runs with the JaCoCo agent, and `@QuarkusIntegrationTest` passes it to the packaged jar through `quarkus.test.arg-line` (not to native executables, which cannot load it). The `coverage` module merges the data of all modules and fails `./mvnw verify` below 100% line or branch coverage, for the bundle and for every class, on both Quarkus lines. A `-Dnative` build skips the gate: it doesn't run the JVM tests of the integration tests, so its data is incomplete. The only exclusion is generated code: the `*$$accessor` classes the Quarkus extension processor writes next to each build step class. A test in the coverage module rejects `@Generated` in hand-written sources.
 
 ## Public API and the freeze
 

@@ -30,7 +30,7 @@ public enum TestDatabase {
     SQLSERVER(DatabaseType.SQLSERVER, true),
     ORACLE(DatabaseType.ORACLE, true);
 
-    static final String SQLSERVER_IMAGE = "mcr.microsoft.com/mssql/server:2022-CU28-ubuntu-22.04";
+    static final String SQLSERVER_IMAGE = "mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04";
     static final String ORACLE_IMAGE = "container-registry.oracle.com/database/free:23.26.3.0-lite";
     private static final Duration HEAVY_STARTUP_TIMEOUT = Duration.ofMinutes(5);
 

@@ -2,7 +2,7 @@
 
 This is the rulebook every change to this repository is reviewed against. Each rule has an ID, the rule, the reason, a check you can run, and the source it comes from. Reviews cite these IDs.
 
-Target platform: Quarkus 4.0.0.CR1 (Java 21 minimum, Java 25 tested), CDI 5 (ArC), Hibernate ORM 8 with Jakarta Persistence 4, Jackson 3. The Quarkus 3.40 line is maintained on the `1.x` branch.
+Target platform: Quarkus 4.0.2.1 (Java 21 minimum, Java 25 tested), CDI 5 (ArC), Hibernate ORM 8 with Jakarta Persistence 4, Jackson 3. The Quarkus 3.40 line is maintained on the `1.x` branch.
 
 Severity used in reviews:
 
@@ -786,22 +786,22 @@ Tests and performance
 
 ## 16. Sources
 
-Quarkus guides are linked at the `4.0.0.CR1` tag of the Quarkus repository so the text matches the target version. The same guides are published at `https://quarkus.io/guides/<name>`.
+Quarkus guides are linked at the `4.0.2.1` tag of the Quarkus repository so the text matches the target version. The same guides are published at `https://quarkus.io/guides/<name>`.
 
-* [WE]: Writing your own extension, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/writing-extensions.adoc
-* [R2S]: Recorders-to-Services Migration Guide, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/recorders-to-services-migration.adoc
+* [WE]: Writing your own extension, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/writing-extensions.adoc
+* [R2S]: Recorders-to-Services Migration Guide, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/recorders-to-services-migration.adoc
 * [MATRIX]: Extension maturity matrix, https://quarkus.io/guides/extension-maturity-matrix
 * [META]: Quarkus extension metadata, https://quarkus.io/guides/extension-metadata
-* [CDI-INT]: CDI integration guide, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/cdi-integration.adoc
-* [CDIREF]: CDI reference, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/cdi-reference.adoc
+* [CDI-INT]: CDI integration guide, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/cdi-integration.adoc
+* [CDIREF]: CDI reference, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/cdi-reference.adoc
 * [CFGMAP]: Mapping configuration to objects, https://quarkus.io/guides/config-mappings
-* [DEVUI]: Dev UI, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/dev-ui.adoc
+* [DEVUI]: Dev UI, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/dev-ui.adoc
 * [DEVSVC]: Writing a Dev Service, https://quarkus.io/guides/extension-writing-dev-service
 * [TESTING]: Testing your application, https://quarkus.io/guides/getting-started-testing
 * [CONTTEST]: Continuous testing, https://quarkus.io/guides/continuous-testing
 * [NATREF]: Native reference, https://quarkus.io/guides/native-reference
 * [NATTIPS]: Tips for writing native applications, https://quarkus.io/guides/writing-native-applications-tips
-* [VT]: Virtual thread support reference, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/docs/src/main/asciidoc/virtual-threads.adoc
+* [VT]: Virtual thread support reference, https://github.com/quarkusio/quarkus/blob/4.0.2.1/docs/src/main/asciidoc/virtual-threads.adoc
 * [LIFECYCLE]: Application initialization and termination, https://quarkus.io/guides/lifecycle
 * [LOGGING]: Logging configuration, https://quarkus.io/guides/logging
 * [TX]: Using transactions in Quarkus, https://quarkus.io/guides/transaction
@@ -815,5 +815,5 @@ Quarkus guides are linked at the `4.0.0.CR1` tag of the Quarkus repository so th
 * [MIG4]: Migration Guide 4.0, https://github.com/quarkusio/quarkus/wiki/Migration-Guide-4.0
 * [HUB-NEW]: Quarkiverse checklist for new projects, https://hub.quarkiverse.io/checklistfornewprojects/
 * [HUB-REL]: Quarkiverse release process, https://hub.quarkiverse.io/release/
-* [QIT-POM]: example Quarkus integration-test pom, https://github.com/quarkusio/quarkus/blob/4.0.0.CR1/integration-tests/hibernate-orm-panache/pom.xml
+* [QIT-POM]: example Quarkus integration-test pom, https://github.com/quarkusio/quarkus/blob/4.0.2.1/integration-tests/hibernate-orm-panache/pom.xml
 * Local evidence: `io.quarkus:quarkus-builder:4.0.0.CR1` (`BuildMetrics`, property `quarkus.builder.metrics.enabled`), `io.quarkus.arc:arc:4.0.0.CR1` (`CurrentManagedContext.fireIfNotNull`), `io.quarkus:quarkus-core-deployment:4.0.0.CR1` (`@Record` is `@Deprecated(since = "4.0")`), inspected with `javap` from the local Maven repository.
