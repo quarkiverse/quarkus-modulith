@@ -56,7 +56,7 @@ The artifacts are published to Maven Central under the group `io.quarkiverse.mod
 
 | Quarkus | Quarkus Modulith | Branch |
 |---|---|---|
-| 4.0 | 2.0.x (pre-releases such as 2.0.0.CR1 until Quarkus 4.0 is final) | `main` |
+| 4.0 | 2.0.x | `main` |
 | 3.40 | 1.0.x | `1.x` |
 
 Import the BOM next to the Quarkus BOM. On Quarkus 3.40, use the Quarkus 3.40 BOM with a 1.0.x version of the extension instead:
@@ -67,7 +67,7 @@ Import the BOM next to the Quarkus BOM. On Quarkus 3.40, use the Quarkus 3.40 BO
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-bom</artifactId>
-            <version>4.0.0.CR1</version>
+            <version>4.0.2.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -162,7 +162,7 @@ The full guide is in [docs](docs/modules/ROOT/pages/index.adoc), the public API 
 ./mvnw verify
 ```
 
-The build needs Java 21 or later and Docker, because the integration tests start databases and brokers with Dev Services. It fails below 100% line or branch coverage; the merged report is in `coverage/target/site/jacoco`. The extension builds against Quarkus 4.0.0.CR1. The Quarkus 3.40 line is built from the `1.x` branch.
+The build needs Java 21 or later and Docker, because the integration tests start databases and brokers with Dev Services. It fails below 100% line or branch coverage; the merged report is in `coverage/target/site/jacoco`. The extension builds against Quarkus 4.0.2.1. The Quarkus 3.40 line is built from the `1.x` branch.
 
 To build and test the native executables on Linux, run
 
