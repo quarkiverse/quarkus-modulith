@@ -36,11 +36,11 @@ import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.Indexer;
 import org.jboss.logging.Logger;
+import org.springframework.modulith.ApplicationModule;
+import org.springframework.modulith.Modulith;
+import org.springframework.modulith.Modulithic;
 
-import io.quarkiverse.modulith.ApplicationModule;
 import io.quarkiverse.modulith.ApplicationModuleListener;
-import io.quarkiverse.modulith.Modulith;
-import io.quarkiverse.modulith.Modulithic;
 import io.quarkus.arc.processor.AnnotationsTransformer;
 import io.quarkus.test.component.QuarkusComponentTestExtension;
 import io.quarkus.test.component.QuarkusComponentTestExtensionBuilder;
@@ -67,7 +67,9 @@ import io.quarkus.test.component.QuarkusComponentTestExtensionBuilder;
  *
  * The module is the one that contains the test class: the closest enclosing package whose {@code package-info}
  * declares {@code @ApplicationModule}, else the direct sub-package of the package with the {@code @Modulith} type,
- * else the test class's package. {@link #of(Class, String)} selects a module by identifier instead.
+ * else the test class's package. {@link #of(Class, String)} selects a module by identifier instead. Spring Modulith's
+ * {@code @ApplicationModule}, {@code @Modulith} and {@code @Modulithic} count, and so do the deprecated Quarkus
+ * Modulith ones.
  * <p>
  * The components follow ArC's rules for bean classes: classes that declare a scope or a stereotype (like ArC, a scope
  * inherited from a superclass does not count), classes that declare producer or observer members (dependent beans),
@@ -89,6 +91,12 @@ public final class ApplicationModuleComponents {
     private static final DotName OBSERVES = DotName.createSimple(Observes.class);
     private static final DotName OBSERVES_ASYNC = DotName.createSimple(ObservesAsync.class);
     private static final DotName VETOED = DotName.createSimple(Vetoed.class);
+    /**
+     * Spring Modulith's application annotations, then Quarkus Modulith's deprecated ones.
+     */
+    @SuppressWarnings("deprecation")
+    private static final List<Class<? extends Annotation>> MODULITH_TYPES = List.of(Modulith.class, Modulithic.class,
+            io.quarkiverse.modulith.Modulith.class, io.quarkiverse.modulith.Modulithic.class);
     private static final String FILE_PROTOCOL = "file";
     private static final String JAR_PROTOCOL = "jar";
     private static final String CLASS_SUFFIX = ".class";
@@ -190,9 +198,20 @@ public final class ApplicationModuleComponents {
     }
 
     private static String moduleId(String modulePackage, ClassLoader loader) {
-        return moduleAnnotation(modulePackage, loader).map(ApplicationModule::id)
+        return packageInfo(modulePackage, loader).flatMap(ApplicationModuleComponents::declaredModuleId)
                 .filter(Predicate.not(String::isBlank))
                 .orElseGet(() -> modulePackage.substring(modulePackage.lastIndexOf('.') + 1));
+    }
+
+    /**
+     * @return the identifier Spring Modulith's {@code @ApplicationModule} declares, else the one of the deprecated
+     *         Quarkus Modulith annotation, empty if the package declares no module
+     */
+    @SuppressWarnings("deprecation")
+    private static Optional<String> declaredModuleId(Class<?> packageInfo) {
+        return Optional.ofNullable(packageInfo.getAnnotation(ApplicationModule.class)).map(ApplicationModule::id)
+                .or(() -> Optional.ofNullable(packageInfo.getAnnotation(io.quarkiverse.modulith.ApplicationModule.class))
+                        .map(io.quarkiverse.modulith.ApplicationModule::id));
     }
 
     static Optional<String> basePackage(String packageName, ClassLoader loader) {
@@ -330,18 +349,17 @@ public final class ApplicationModuleComponents {
     }
 
     private static boolean declaresModule(String packageName, ClassLoader loader) {
-        return moduleAnnotation(packageName, loader).isPresent();
+        return packageInfo(packageName, loader).flatMap(ApplicationModuleComponents::declaredModuleId).isPresent();
     }
 
-    private static Optional<ApplicationModule> moduleAnnotation(String packageName, ClassLoader loader) {
-        return load(packageName + ".package-info", loader)
-                .map(it -> it.getAnnotation(ApplicationModule.class));
+    private static Optional<Class<?>> packageInfo(String packageName, ClassLoader loader) {
+        return load(packageName + ".package-info", loader);
     }
 
     private static boolean hasModulithType(String packageName, ClassLoader loader) {
         return classNames(packageName, loader, false).stream()
                 .flatMap(it -> load(it, loader).stream())
-                .anyMatch(it -> it.isAnnotationPresent(Modulith.class) || it.isAnnotationPresent(Modulithic.class));
+                .anyMatch(type -> MODULITH_TYPES.stream().anyMatch(type::isAnnotationPresent));
     }
 
     private static String parent(String packageName) {

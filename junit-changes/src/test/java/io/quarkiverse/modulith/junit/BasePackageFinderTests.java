@@ -35,7 +35,10 @@ class BasePackageFinderTests {
             "io.quarkiverse.modulith.junit.fixtures.app.order, io.quarkiverse.modulith.junit.fixtures.app",
             "io.quarkiverse.modulith.junit.fixtures.app, io.quarkiverse.modulith.junit.fixtures.app",
             "io.quarkiverse.modulith.junit.fixtures.app.order.internal, io.quarkiverse.modulith.junit.fixtures.app",
-            "io.quarkiverse.modulith.junit.fixtures.modulithic.billing, io.quarkiverse.modulith.junit.fixtures.modulithic"
+            "io.quarkiverse.modulith.junit.fixtures.modulithic.billing, io.quarkiverse.modulith.junit.fixtures.modulithic",
+            "io.quarkiverse.modulith.junit.fixtures.springapp.order, io.quarkiverse.modulith.junit.fixtures.springapp",
+            "io.quarkiverse.modulith.junit.fixtures.springmodulithic.billing, "
+                    + "io.quarkiverse.modulith.junit.fixtures.springmodulithic"
     })
     void findsClosestPackageWithApplicationType(String packageName, String expected) {
         // arrange

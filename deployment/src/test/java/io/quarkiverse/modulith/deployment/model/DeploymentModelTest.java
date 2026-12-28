@@ -16,11 +16,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import io.quarkiverse.modulith.core.ApplicationModule;
+
 class DeploymentModelTest {
 
     static final String VALID = "io.quarkiverse.modulith.deployment.fixtures.valid";
     static final String EDGE = "io.quarkiverse.modulith.deployment.fixtures.model.edge";
     static final String TWICE = "io.quarkiverse.modulith.deployment.fixtures.model.twice";
+    static final String SPRING_TYPE = "io.quarkiverse.modulith.deployment.fixtures.model.springtype";
     static final ModuleModel MODEL = Fixtures.model(VALID, Optional.empty());
 
     @ParameterizedTest
@@ -159,6 +162,19 @@ class DeploymentModelTest {
         // assert
         assertThat(data.basePackage()).isEqualTo("io.quarkiverse.modulith.deployment.fixtures.model.spring");
         assertThat(data.systemName()).isEmpty();
+    }
+
+    @Test
+    void declaresAModuleWithSpringsApplicationModuleOnAType() {
+        // act
+        ModuleModel model = Fixtures.model(SPRING_TYPE, Optional.of(SPRING_TYPE));
+
+        // assert
+        assertThat(model.applicationModules().stream().map(ApplicationModule::getName)).containsExactly("invoicing");
+        ApplicationModule invoicing = model.applicationModules().getModuleByName("invoicing").orElseThrow();
+        assertThat(invoicing.getDisplayName()).isEqualTo("Invoicing");
+        assertThat(invoicing.getBasePackage()).isEqualTo(SPRING_TYPE + ".billing");
+        assertThat(invoicing.contains(SPRING_TYPE + ".billing.Invoice")).isTrue();
     }
 
     @ParameterizedTest

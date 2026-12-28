@@ -2,6 +2,7 @@ package io.quarkiverse.modulith.core.par;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -10,9 +11,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.quarkiverse.modulith.core.ApplicationModule;
+import io.quarkiverse.modulith.core.ApplicationModules;
+import io.quarkiverse.modulith.core.ClassLocations;
 import io.quarkiverse.modulith.core.par.advanced.AdvancedApplication;
 import io.quarkiverse.modulith.core.par.annotated.AnnotatedApplication;
 import io.quarkiverse.modulith.core.par.beans.BeansApplication;
+import io.quarkiverse.modulith.core.par.boot.BootApplication;
+import io.quarkiverse.modulith.core.par.bootfqn.BootFqnApplication;
 import io.quarkiverse.modulith.core.par.custom.CustomApplication;
 import io.quarkiverse.modulith.core.par.cycle.CycleApplication;
 import io.quarkiverse.modulith.core.par.explicit.ExplicitApplication;
@@ -60,7 +66,17 @@ class SpringModulithParityTest {
                 Arguments.of(FqnApplication.class, "", ""),
                 Arguments.of(BeansApplication.class, "", ""),
                 Arguments.of(ShapesApplication.class, "", ""),
-                Arguments.of(SameNameApplication.class, "", ""));
+                Arguments.of(SameNameApplication.class, "", ""),
+                Arguments.of(BootApplication.class, "", ""),
+                Arguments.of(BootFqnApplication.class, "", ""));
+    }
+
+    static Stream<Arguments> systemNames() {
+        return Stream.of(
+                Arguments.of(BootApplication.class, "Boot Shop", List.of("kernel")),
+                Arguments.of(BootFqnApplication.class, "BootFqnApplication", List.of()),
+                Arguments.of(AdvancedApplication.class, "Advanced Shop", List.of()),
+                Arguments.of(SharedApplication.class, "SharedApplication", List.of("kernel")));
     }
 
     @ParameterizedTest
@@ -82,6 +98,63 @@ class SpringModulithParityTest {
         assertThat(quarkus.dependencies()).isEqualTo(spring.dependencies());
         assertThat(quarkus.violations()).isEqualTo(spring.violations());
         assertThat(quarkus.details()).isEqualTo(spring.details());
+    }
+
+    @ParameterizedTest
+    @MethodSource("systemNames")
+    void readsTheSystemNameAndSharedModulesSpringModulithReads(Class<?> application, String systemName,
+            List<String> sharedModules) {
+        // act
+        org.springframework.modulith.core.ApplicationModules spring = org.springframework.modulith.core.ApplicationModules
+                .of(application, location -> true);
+        ApplicationModules quarkus = ApplicationModules.of(application, ClassLocations.ALL);
+
+        // assert
+        assertThat(spring.getSystemName()).hasValue(systemName);
+        assertThat(spring.getSharedModules()).extracting(it -> it.getIdentifier().toString())
+                .containsExactlyElementsOf(sharedModules);
+        assertThat(quarkus.getSystemName()).isEqualTo(systemName);
+        assertThat(quarkus.getSharedModules()).extracting(ApplicationModule::getName)
+                .containsExactlyElementsOf(sharedModules);
+    }
+
+    @Test
+    void readsTheAttributesOfSpringsModulithAndTheNamedInterfaceOfAPackageInfoType() {
+        // arrange
+        String boot = BootApplication.class.getPackageName() + ".";
+
+        // act
+        ModelSnapshot spring = SpringSnapshots.of(BootApplication.class);
+        ModelSnapshot quarkus = QuarkusSnapshots.of(BootApplication.class);
+
+        // assert
+        assertThat(spring.modules()).containsExactly("catalog | Catalog | " + boot + "catalog | false | -",
+                "extra | Extra | io.quarkiverse.modulith.core.parextra.extra | false | -",
+                "kernel | Kernel | " + boot + "kernel | false | -",
+                "payments | Payments | " + boot + "payment | false | -");
+        assertThat(spring.namedInterfaces()).contains(
+                "catalog :: api -> [" + boot + "catalog.api.ApiPackage, " + boot + "catalog.api.Product]");
+        assertThat(spring.violations()).containsExactly(
+                "Module 'payments' depends on module 'extra' via " + boot
+                        + "payment.Payment -> io.quarkiverse.modulith.core.parextra.extra.Extra. Allowed targets:"
+                        + " catalog :: api, kernel.",
+                "Module 'payments' depends on non-exposed type " + boot
+                        + "catalog.internal.Stock within module 'catalog'!");
+        assertThat(quarkus).isEqualTo(spring);
+    }
+
+    @Test
+    void usesFullyQualifiedModuleNamesWhenSpringsModulithAsksForThem() {
+        // arrange
+        String one = BootFqnApplication.class.getPackageName() + ".one";
+
+        // act
+        ModelSnapshot spring = SpringSnapshots.of(BootFqnApplication.class);
+        ModelSnapshot quarkus = QuarkusSnapshots.of(BootFqnApplication.class);
+
+        // assert
+        assertThat(spring.modules()).containsExactly(one + " | One | " + one + " | false | -");
+        assertThat(quarkus.modules()).isEqualTo(spring.modules());
     }
 
     @Test

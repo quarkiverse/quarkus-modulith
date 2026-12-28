@@ -83,7 +83,7 @@ class DocumentationModelBuilderTest {
                 .map(it -> it.type().name()).toList();
 
         // assert
-        assertThat(beans).doesNotContainAnyElementsOf(notBeans).hasSize(28);
+        assertThat(beans).doesNotContainAnyElementsOf(notBeans).hasSize(29);
     }
 
     @Test
@@ -228,7 +228,7 @@ class DocumentationModelBuilderTest {
         // assert
         assertThat(aggregates).containsExactly(WEB + "Active", WEB + "Item", WEB + "Root", WEB + "Root2");
         assertThat(values).containsExactly(WEB + "Embedded", WEB + "Value", WEB + "Value2");
-        assertThat(details("order").initializers()).containsExactly(ORDER + "OrderInit");
+        assertThat(details("order").initializers()).containsExactly(ORDER + "OrderInit", ORDER + "OrderSeeder");
     }
 
     @Test

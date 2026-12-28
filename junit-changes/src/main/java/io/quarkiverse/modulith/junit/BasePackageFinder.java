@@ -20,21 +20,22 @@ import java.util.jar.JarEntry;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import io.quarkiverse.modulith.Modulith;
-import io.quarkiverse.modulith.Modulithic;
+import org.springframework.modulith.Modulith;
+import org.springframework.modulith.Modulithic;
 
 /**
  * Finds the base package of the application a test belongs to: the closest package, starting at the package of the
- * test and walking up, that declares exactly one type annotated with {@link Modulith} or {@link Modulithic}. Like
- * Spring Boot's lookup of the {@code @SpringBootConfiguration} class, several annotated types in that package make the
- * lookup fail. Annotations are matched by name, so types loaded by another class loader than this class are found too.
+ * test and walking up, that declares exactly one type annotated with {@link Modulith} or {@link Modulithic}, or with
+ * their deprecated Quarkus Modulith counterparts. Like Spring Boot's lookup of the {@code @SpringBootConfiguration}
+ * class, several annotated types in that package make the lookup fail. Annotations are matched by name, so types
+ * loaded by another class loader than this class are found too.
  */
 final class BasePackageFinder {
 
     private static final System.Logger LOG = System.getLogger(BasePackageFinder.class.getName());
 
     private static final Set<String> APPLICATION_ANNOTATIONS = Set.of(Modulith.class.getName(),
-            Modulithic.class.getName());
+            Modulithic.class.getName(), "io.quarkiverse.modulith.Modulith", "io.quarkiverse.modulith.Modulithic");
 
     private static final String CLASS_SUFFIX = ".class";
 

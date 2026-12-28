@@ -13,12 +13,10 @@ import java.util.stream.Stream;
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
+import org.springframework.modulith.Modulith;
+import org.springframework.modulith.Modulithic;
 
-import io.quarkiverse.modulith.ApplicationModule;
 import io.quarkiverse.modulith.ApplicationModuleListener;
-import io.quarkiverse.modulith.Modulith;
-import io.quarkiverse.modulith.Modulithic;
-import io.quarkiverse.modulith.NamedInterface;
 import io.quarkiverse.modulith.core.ApplicationModules;
 import io.quarkiverse.modulith.core.impl.AnalysisResult;
 import io.quarkiverse.modulith.core.impl.AnalysisSettings;
@@ -31,18 +29,21 @@ import io.quarkiverse.modulith.core.impl.ModelAnalyzer;
  */
 public final class ModuleModelBuilder {
 
-    public static final DotName APPLICATION_MODULE = DotName.createSimple(ApplicationModule.class);
-    public static final DotName NAMED_INTERFACE = DotName.createSimple(NamedInterface.class);
-    public static final DotName MODULITH = DotName.createSimple(Modulith.class);
+    /**
+     * Quarkus Modulith's deprecated annotations, named by string to avoid their deprecation.
+     */
+    public static final DotName APPLICATION_MODULE = DotName.createSimple("io.quarkiverse.modulith.ApplicationModule");
+    public static final DotName NAMED_INTERFACE = DotName.createSimple("io.quarkiverse.modulith.NamedInterface");
+    public static final DotName MODULITH = DotName.createSimple("io.quarkiverse.modulith.Modulith");
     public static final DotName APPLICATION_MODULE_LISTENER = DotName.createSimple(ApplicationModuleListener.class);
     public static final DotName EVENT = DotName.createSimple("jakarta.enterprise.event.Event");
     public static final DotName OBSERVES = DotName.createSimple("jakarta.enterprise.event.Observes");
     public static final DotName OBSERVES_ASYNC = DotName.createSimple("jakarta.enterprise.event.ObservesAsync");
 
-    static final List<DotName> MODULITH_ANNOTATIONS = List.of(MODULITH, DotName.createSimple(Modulithic.class));
-    static final List<DotName> SPRING_MODULITH_ANNOTATIONS = List.of(
-            DotName.createSimple("org.springframework.modulith.Modulith"),
-            DotName.createSimple("org.springframework.modulith.Modulithic"));
+    static final List<DotName> MODULITH_ANNOTATIONS = List.of(MODULITH,
+            DotName.createSimple("io.quarkiverse.modulith.Modulithic"));
+    static final List<DotName> SPRING_MODULITH_ANNOTATIONS = List.of(DotName.createSimple(Modulith.class),
+            DotName.createSimple(Modulithic.class));
 
     private final IndexView index;
     private final Collection<String> applicationClasses;

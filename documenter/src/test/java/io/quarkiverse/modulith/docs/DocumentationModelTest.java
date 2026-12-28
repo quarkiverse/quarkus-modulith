@@ -58,7 +58,9 @@ class DocumentationModelTest {
                         tuple(SHOP + "order.OrderCompleted",
                                 List.of(new EventSource("i.q.m.d.f.s.o.OrderManagement", "complete", true))));
         assertThat(order.beans()).extracting(ModuleBean::stereotypes).containsExactly(Set.of(Stereotype.CONTROLLER),
-                Set.of(Stereotype.SERVICE), Set.of(Stereotype.CONFIGURATION_PROPERTIES), Set.of(Stereotype.REPOSITORY));
+                Set.of(), Set.of(Stereotype.SERVICE), Set.of(Stereotype.CONFIGURATION_PROPERTIES),
+                Set.of(Stereotype.REPOSITORY));
+        assertThat(order.initializers()).containsExactly(SHOP + "order.OrderInitializer");
         assertThat(order.aggregateRoots()).extracting(ModuleType::name).containsExactly(SHOP + "order.Order");
         assertThat(order.valueTypes()).extracting(ModuleType::name).containsExactly(SHOP + "order.LineItem");
         assertThat(order.properties()).isEmpty();

@@ -59,6 +59,31 @@
 
     <build>
         <plugins>
+            <!-- Applications get Spring Modulith's annotation types, never Spring itself -->
+            <plugin>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>spring-free-runtime</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <message>quarkus-modulith must not depend on Spring Framework or Spring Boot</message>
+                                    <excludes>
+                                        <exclude>org.springframework*</exclude>
+                                    </excludes>
+                                    <includes>
+                                        <include>org.springframework.modulith:spring-modulith-api</include>
+                                    </includes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>io.quarkus</groupId>
                 <artifactId>quarkus-extension-maven-plugin</artifactId>

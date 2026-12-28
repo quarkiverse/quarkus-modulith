@@ -18,6 +18,7 @@ _Configuration mappings_
 _Others_
 
 * `i.q.m.d.d.f.a.o.OrderInit`
+* `i.q.m.d.d.f.a.o.OrderSeeder`
 * `i.q.m.d.d.f.a.o.OrderView` (via `i.q.m.d.d.f.a.o.internal.OrderViewImpl`)
 |Bean references
 |* `i.q.m.d.d.f.a.c.Catalog` (in Catalog)

@@ -75,6 +75,8 @@
         <archunit.version>1.4.2</archunit.version>
         <!-- JobRunr's Quarkus extension. The same release serves both Quarkus lines. -->
         <jobrunr.version>9.0.4</jobrunr.version>
+        <!-- Spring Modulith's annotation types, without Spring: its Spring dependencies are optional -->
+        <spring-modulith-api.version>2.2.0</spring-modulith-api.version>
     </properties>
 
     <dependencyManagement>
@@ -90,6 +92,11 @@
                 <groupId>org.assertj</groupId>
                 <artifactId>assertj-core</artifactId>
                 <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.modulith</groupId>
+                <artifactId>spring-modulith-api</artifactId>
+                <version>${spring-modulith-api.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.jobrunr</groupId>

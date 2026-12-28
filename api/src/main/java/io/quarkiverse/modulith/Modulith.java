@@ -15,7 +15,14 @@ import java.lang.annotation.Target;
  * <p>
  * The annotation is optional. Without it the base package comes from {@code quarkus.modulith.base-package}, or else is
  * the longest package prefix shared by all application classes.
+ * <p>
+ * Spring Modulith's {@code @Modulith} is on the class path through this artifact. Prefer it: Quarkus Modulith ignores
+ * its {@code @SpringBootApplication} meta-annotation, and Spring Boot is not needed.
+ *
+ * @deprecated Use {@link org.springframework.modulith.Modulith}, which Quarkus Modulith reads the same way. Planned for
+ *             removal in 3.0.0.
  */
+@Deprecated(since = "2.1.0")
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

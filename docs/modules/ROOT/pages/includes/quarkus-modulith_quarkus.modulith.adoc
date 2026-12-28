@@ -616,27 +616,6 @@ endif::add-copy-button-to-env-var[]
 |list of string
 |
 
-a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-spring-annotations-enabled]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-spring-annotations-enabled[`+++quarkus.modulith.spring-annotations.enabled+++`]##
-ifdef::add-copy-button-to-config-props[]
-config_property_copy_button:+++quarkus.modulith.spring-annotations.enabled+++[]
-endif::add-copy-button-to-config-props[]
-
-
-[.description]
---
-Whether `org.springframework.modulith` annotations (`@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`, `@ApplicationModuleListener`) count like Quarkus Modulith's own, so a code base can keep them while it migrates. The annotations are read from the class files, Spring is not needed.
-
-
-ifdef::add-copy-button-to-env-var[]
-Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_SPRING_ANNOTATIONS_ENABLED+++[]
-endif::add-copy-button-to-env-var[]
-ifndef::add-copy-button-to-env-var[]
-Environment variable: `+++QUARKUS_MODULITH_SPRING_ANNOTATIONS_ENABLED+++`
-endif::add-copy-button-to-env-var[]
---
-|boolean
-|`+++true+++`
-
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-verification-mode]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-verification-mode[`+++quarkus.modulith.verification.mode+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.modulith.verification.mode+++[]
@@ -846,6 +825,29 @@ endif::add-copy-button-to-env-var[]
 --
 |boolean
 |`+++false+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-spring-annotations-enabled]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-spring-annotations-enabled[[.line-through]#`+++quarkus.modulith.spring-annotations.enabled+++`#]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.spring-annotations.enabled+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+_This property is deprecated since `2.1.0`: Declare modules with Spring Modulith's annotations; to have some ignored, remove them. The property goes away in 3.0.0._
+
+Whether `org.springframework.modulith` annotations (`@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`, `@ApplicationModuleListener`) count. The annotations are read from the class files, Spring is not needed. Beans implementing Spring Modulith's `ApplicationModuleInitializer` run whatever the value.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_SPRING_ANNOTATIONS_ENABLED+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_SPRING_ANNOTATIONS_ENABLED+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++true+++`
 
 |===
 

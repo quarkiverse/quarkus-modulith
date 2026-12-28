@@ -24,7 +24,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.quarkiverse.modulith.test.loose.LooseFixture;
 import io.quarkiverse.modulith.test.slice.billing.AsyncObserverOnly;
@@ -38,6 +40,10 @@ import io.quarkiverse.modulith.test.slice.billing.internal.InternalBean;
 import io.quarkiverse.modulith.test.slice.billing.nested.NestedBean;
 import io.quarkiverse.modulith.test.slice.shipping.ShippingBean;
 import io.quarkiverse.modulith.test.slice.shipping.internal.ShippingSliceFixture;
+import io.quarkiverse.modulith.test.springapi.billing.BillingBean;
+import io.quarkiverse.modulith.test.springapi.billing.internal.SpringBillingFixture;
+import io.quarkiverse.modulith.test.springapi.shipping.SpringShippingBean;
+import io.quarkiverse.modulith.test.springapi.shipping.internal.SpringShippingFixture;
 
 class ApplicationModuleComponentsTest {
 
@@ -45,6 +51,8 @@ class ApplicationModuleComponentsTest {
     private static final List<Class<?>> BILLING_BEANS = List.of(AsyncObserverOnly.class, ListenerOnly.class,
             ObserverOnly.class, ProducerOnly.class, ScopedBean.class, StereotypedBean.class, InternalBean.class);
     private static final String JARRED = "com.example.jarred";
+    private static final String SLICE = "io.quarkiverse.modulith.test.slice";
+    private static final String SPRING_API = "io.quarkiverse.modulith.test.springapi";
 
     private final ClassLoader loader = getClass().getClassLoader();
     private final List<URLClassLoader> isolatedLoaders = new ArrayList<>();
@@ -121,36 +129,54 @@ class ApplicationModuleComponentsTest {
     }
 
     @Test
-    void takesTheSubPackageOfTheBasePackageAboveTheTestClass() {
+    void takesTheModuleDeclaredBySpringModulithsAnnotationAboveTheTestClass() {
         // act
-        List<Class<?>> components = ApplicationModuleComponents.componentClasses(ShippingSliceFixture.class);
+        List<Class<?>> components = ApplicationModuleComponents.componentClasses(SpringBillingFixture.class);
 
         // assert
-        assertThat(components).containsExactly(ShippingBean.class);
+        assertThat(components).containsExactly(BillingBean.class);
+    }
+
+    static Stream<Arguments> undeclaredModules() {
+        return Stream.of(Arguments.of(ShippingSliceFixture.class, ShippingBean.class),
+                Arguments.of(SpringShippingFixture.class, SpringShippingBean.class));
     }
 
     @ParameterizedTest
-    @CsvSource({ "invoicing, io.quarkiverse.modulith.test.slice.billing",
-            "billing, io.quarkiverse.modulith.test.slice.billing",
-            "shipping, io.quarkiverse.modulith.test.slice.shipping" })
-    void findsModulesByIdentifier(String moduleId, String modulePackage) {
+    @MethodSource("undeclaredModules")
+    void takesTheSubPackageOfTheBasePackageAboveTheTestClass(Class<?> testClass, Class<?> bean) {
         // act
-        String result = ApplicationModuleComponents.modulePackageById("io.quarkiverse.modulith.test.slice", moduleId,
-                loader);
+        List<Class<?>> components = ApplicationModuleComponents.componentClasses(testClass);
+
+        // assert
+        assertThat(components).containsExactly(bean);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ SLICE + ", invoicing, " + SLICE + ".billing",
+            SLICE + ", billing, " + SLICE + ".billing",
+            SLICE + ", shipping, " + SLICE + ".shipping",
+            SPRING_API + ", custom, " + SPRING_API + ".billing",
+            SPRING_API + ", billing, " + SPRING_API + ".billing",
+            SPRING_API + ", shipping, " + SPRING_API + ".shipping" })
+    void findsModulesByIdentifier(String basePackage, String moduleId, String modulePackage) {
+        // act
+        String result = ApplicationModuleComponents.modulePackageById(basePackage, moduleId, loader);
 
         // assert
         assertThat(result).isEqualTo(modulePackage);
     }
 
-    @Test
-    void rejectsAnUnknownModuleIdentifier() {
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = { SLICE + " | [invoicing, shipping]", SPRING_API + " | [custom, shipping]" })
+    void rejectsAnUnknownModuleIdentifier(String basePackage, String knownModules) {
         // act
         Throwable failure = catchThrowable(() -> ApplicationModuleComponents
-                .modulePackageById("io.quarkiverse.modulith.test.slice", "unknown", loader));
+                .modulePackageById(basePackage, "unknown", loader));
 
         // assert
         assertThat(failure).isInstanceOf(IllegalStateException.class).hasMessage("The application in "
-                + "io.quarkiverse.modulith.test.slice has no module unknown. Known modules: [invoicing, shipping]");
+                + basePackage + " has no module unknown. Known modules: " + knownModules);
     }
 
     @Test
@@ -161,6 +187,16 @@ class ApplicationModuleComponentsTest {
 
         // assert
         assertThat(components).containsExactlyElementsOf(BILLING_BEANS);
+    }
+
+    @Test
+    void selectsTheModuleBySpringModulithsIdentifier() {
+        // act
+        List<Class<?>> components = ApplicationModuleComponents.componentClasses(SpringShippingFixture.class,
+                "custom");
+
+        // assert
+        assertThat(components).containsExactly(BillingBean.class);
     }
 
     @Test
@@ -179,7 +215,10 @@ class ApplicationModuleComponentsTest {
     @CsvSource({ "io.quarkiverse.modulith.test.loose, io.quarkiverse.modulith.test.loose",
             "io.quarkiverse.modulith.test.slice, io.quarkiverse.modulith.test.slice",
             "io.quarkiverse.modulith.test.slice.shipping.internal, io.quarkiverse.modulith.test.slice.shipping",
-            "io.quarkiverse.modulith.test.slice.billing.internal, io.quarkiverse.modulith.test.slice.billing" })
+            "io.quarkiverse.modulith.test.slice.billing.internal, io.quarkiverse.modulith.test.slice.billing",
+            "io.quarkiverse.modulith.test.springapi.shipping.internal, io.quarkiverse.modulith.test.springapi.shipping",
+            "io.quarkiverse.modulith.test.springapi.billing.internal, io.quarkiverse.modulith.test.springapi.billing",
+            "io.quarkiverse.modulith.test.springapi.billing.nested, io.quarkiverse.modulith.test.springapi.billing.nested" })
     void resolvesTheModulePackage(String packageName, String modulePackage) {
         // act
         String result = ApplicationModuleComponents.modulePackage(packageName, loader);
@@ -192,7 +231,9 @@ class ApplicationModuleComponentsTest {
     @CsvSource({ "io.quarkiverse.modulith.test.loose, ",
             "io.quarkiverse.modulith.test.slice, io.quarkiverse.modulith.test.slice",
             "io.quarkiverse.modulith.test.slice.billing.internal, io.quarkiverse.modulith.test.slice",
-            "io.quarkiverse.modulith.test.legacy.sub, io.quarkiverse.modulith.test.legacy" })
+            "io.quarkiverse.modulith.test.legacy.sub, io.quarkiverse.modulith.test.legacy",
+            "io.quarkiverse.modulith.test.springapi.billing.internal, io.quarkiverse.modulith.test.springapi",
+            "io.quarkiverse.modulith.test.springlegacy.sub, io.quarkiverse.modulith.test.springlegacy" })
     void findsTheBasePackageByModulithOrModulithic(String packageName, String basePackage) {
         // act
         String result = ApplicationModuleComponents.basePackage(packageName, loader).orElse(null);

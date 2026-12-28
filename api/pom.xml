@@ -9,12 +9,17 @@
     </parent>
     <artifactId>quarkus-modulith-api</artifactId>
     <name>Quarkus Modulith - API</name>
-    <description>Annotations and event publication interfaces of Quarkus Modulith, without any Quarkus dependency</description>
+    <description>Annotations and event publication interfaces of Quarkus Modulith, and Spring Modulith's annotation types, without any Quarkus or Spring Framework dependency</description>
 
     <dependencies>
         <dependency>
             <groupId>jakarta.transaction</groupId>
             <artifactId>jakarta.transaction-api</artifactId>
+        </dependency>
+        <!-- Spring Modulith's annotation types and ApplicationModuleInitializer. Its Spring dependencies are optional. -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-api</artifactId>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

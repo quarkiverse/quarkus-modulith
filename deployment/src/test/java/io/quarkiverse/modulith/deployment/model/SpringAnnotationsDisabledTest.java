@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.ApplicationModules;
+import io.quarkiverse.modulith.deployment.fixtures.model.spring.target.TargetInitializer;
 import io.quarkus.test.QuarkusExtensionTest;
 
 public class SpringAnnotationsDisabledTest {
@@ -32,5 +33,11 @@ public class SpringAnnotationsDisabledTest {
         assertThat(closed.getAllowedDependencies()).isEmpty();
         assertThat(modules.getSystemName()).isEmpty();
         assertThat(modules.stream().map(ApplicationModule::getName)).containsExactly("target", "closed");
+    }
+
+    @Test
+    void stillRunsSpringModulithInitializers() {
+        // assert
+        assertThat(TargetInitializer.CALLS).containsExactly("target");
     }
 }

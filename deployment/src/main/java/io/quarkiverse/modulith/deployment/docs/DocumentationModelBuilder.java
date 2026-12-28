@@ -90,7 +90,7 @@ public final class DocumentationModelBuilder {
                     || type.isAnnotatedWith(Names.EMBEDDABLE.toString())) {
                 valueTypes.add(type);
             }
-            if (!info.isInterface() && type.isAssignableTo(Names.APPLICATION_MODULE_INITIALIZER.toString())) {
+            if (!info.isInterface() && Names.APPLICATION_MODULE_INITIALIZERS.stream().anyMatch(type::isAssignableTo)) {
                 initializers.add(name);
             }
             properties.addAll(configProperties.collect(info));

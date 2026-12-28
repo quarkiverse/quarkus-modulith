@@ -3,13 +3,16 @@ package io.quarkiverse.modulith.deployment;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
+import org.springframework.modulith.ApplicationModuleInitializer;
 
-import io.quarkiverse.modulith.ApplicationModuleInitializer;
 import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.ApplicationModules;
 import io.quarkiverse.modulith.deployment.model.InitializerOrderBuildItem;
@@ -19,20 +22,38 @@ import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.builditem.AdditionalIndexedClassesBuildItem;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 
 /**
- * Support for {@link ApplicationModuleInitializer} beans: they run at startup in the dependency order of their modules,
- * computed here at build time.
+ * Support for {@link ApplicationModuleInitializer} beans, Spring Modulith's and the deprecated Quarkus Modulith
+ * interface that extends it: they run at startup in the dependency order of their modules, computed here at build
+ * time.
  */
 class InitializerProcessor {
 
-    static final DotName INITIALIZER = DotName.createSimple(ApplicationModuleInitializer.class);
+    /**
+     * Spring Modulith's interface, then Quarkus Modulith's deprecated one, named by string to avoid its deprecation.
+     */
+    static final List<DotName> INITIALIZERS = List.of(DotName.createSimple(ApplicationModuleInitializer.class),
+            DotName.createSimple("io.quarkiverse.modulith.ApplicationModuleInitializer"));
     static final DotName PRIORITY = DotName.createSimple("jakarta.annotation.Priority");
 
+    /**
+     * Initializers are looked up programmatically by the invoker, so nothing injects them.
+     */
     @BuildStep
     UnremovableBeanBuildItem keepInitializers() {
-        return UnremovableBeanBuildItem.beanTypes(ApplicationModuleInitializer.class);
+        return UnremovableBeanBuildItem.beanTypes(Set.copyOf(INITIALIZERS));
+    }
+
+    /**
+     * Indexes both interfaces, which live in a library without an index, so ArC sees that an implementation of
+     * Quarkus Modulith's interface has Spring Modulith's as a bean type, and the implementations of both are found.
+     */
+    @BuildStep
+    AdditionalIndexedClassesBuildItem indexInitializerTypes() {
+        return new AdditionalIndexedClassesBuildItem(INITIALIZERS.stream().map(DotName::toString).toArray(String[]::new));
     }
 
     /**
@@ -57,7 +78,9 @@ class InitializerProcessor {
      */
     static List<String> order(IndexView index, Optional<ApplicationModules> modules) {
         List<String> order = modules.map(it -> it.stream().map(ApplicationModule::getName).toList()).orElse(List.of());
-        return index.getAllKnownImplementations(INITIALIZER).stream()
+        return INITIALIZERS.stream().flatMap(it -> index.getAllKnownImplementations(it).stream())
+                .collect(Collectors.toMap(ClassInfo::name, Function.identity(), (first, second) -> first))
+                .values().stream()
                 .filter(it -> !it.isAbstract())
                 .sorted(Comparator.<ClassInfo> comparingInt(it -> moduleIndex(it, modules, order))
                         .thenComparingInt(InitializerProcessor::priority)

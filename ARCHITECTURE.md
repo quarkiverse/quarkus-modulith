@@ -26,7 +26,7 @@ Conclusion: the extension fills an empty spot. It complements Debezium's outbox 
 ## Repository layout
 
 ```
-api/                      quarkus-modulith-api                annotations and events API, plain jar
+api/                      quarkus-modulith-api                annotations and events API, plain jar, depends on spring-modulith-api
 core/                     quarkus-modulith-core               module model, detection, verification, plain jar
 runtime/, deployment/     quarkus-modulith                    build-time model and verification, listeners, initializers,
                                                               docs at build, /q/modulith, Dev UI
@@ -64,7 +64,7 @@ Optional integrations (Narayana, Hibernate ORM, Jackson, the scheduler, vertx-ht
 
 ### Module model
 
-The deployment module has one processor per concern: `ModelProcessor` builds and verifies the model, `ListenerProcessor` handles listeners and observers, `InitializerProcessor` orders `ApplicationModuleInitializer` beans, `ModuleTestProcessor` excludes modules in module tests, `DocsProcessor` writes the documentation, and `ModulithDevUiProcessor` feeds the Dev UI. Each config root sits next to its processor.
+The deployment module has one processor per concern: `ModelProcessor` builds and verifies the model, `ListenerProcessor` handles listeners and observers, `InitializerProcessor` orders `ApplicationModuleInitializer` beans (Spring Modulith's interface, which the deprecated Quarkus Modulith one extends), `ModuleTestProcessor` excludes modules in module tests, `DocsProcessor` writes the documentation, and `ModulithDevUiProcessor` feeds the Dev UI. Each config root sits next to its processor.
 
 The analysis lives in `quarkus-modulith-core`, so the build and a plain JUnit test (`ApplicationModules.of(App.class)`) produce the same model. `ModelAnalyzer` reads class files with ASM (an optional dependency of core, so it is not part of applications or native images unless the build needs it). The build passes it the class bytes of every application archive and uses Jandex only to find the `@Modulith` type. The analysis:
 
@@ -72,7 +72,7 @@ The analysis lives in `quarkus-modulith-core`, so the build and a plain JUnit te
 2. detects modules with the configured strategy: direct sub-packages, explicitly annotated packages (`@ApplicationModule` or jMolecules `@Module`), a strategy class, or one registered through `ServiceLoader`; `ApplicationModuleSourceFactory` services can contribute modules from libraries. Nested modules, shared modules, fully qualified ids and `@PackageInfo` follow Spring Modulith;
 3. builds named interfaces from `@NamedInterface` on packages and types, including propagation through public signatures;
 4. records every type reference with its kind (`USES_COMPONENT`, `ENTITY`, `EVENT_LISTENER`, `DEFAULT`), published events with the methods that create them, listened events, beans with stereotypes, aggregates and value types, and entry points;
-5. reads the Spring Modulith annotations too (`quarkus.modulith.spring-annotations.enabled`), so a codebase can keep them during a migration.
+5. reads Spring Modulith's annotation types, which `quarkus-modulith-api` brings through `spring-modulith-api`, and the deprecated Quarkus Modulith copies alike. Names are matched as strings in class files and Jandex, so no Spring class is loaded. `quarkus.modulith.spring-annotations.enabled` (deprecated) can still switch the Spring ones off.
 
 `SpringModulithParityTest` runs 15 fixtures through Spring Modulith 2.1.2 (test scope only) and through core, and compares modules, interfaces, typed dependencies, violations, events, aggregates and beans.
 
@@ -157,6 +157,8 @@ Delivery is at least once. A duplicate needs a crash between the listener's side
 
 Nothing in the runtime scans the classpath or reflects on application classes, with registered exceptions: event types for Jackson and the stored type names in `EventTypes`. The model is a registered resource, invokers and conditions are created by generated code, and the verification links without ArchUnit (see above). The integration-test applications have `@QuarkusIntegrationTest` twins that run against the packaged jar and, with `-Dnative`, against the native executable. CI builds and tests the shop (orders, outbox and shipment recovery, verification) and the violations application natively.
 
+`spring-modulith-api` is a regular runtime dependency. Its only references outside `java.base` are annotation metadata: `@Modulith` is meta-annotated `@SpringBootApplication`, and `@AliasFor` sits on attributes of `@Modulith` and `@NamedInterface`. No method body refers to Spring, and the extension's runtime code only uses the plain `ApplicationModuleInitializer` interface, so the image needs no Spring Boot or Spring Framework class, and GraalVM drops annotations whose type is missing, like the JDK does. The violations application checks the class path natively: its `@Modulith` type carries Spring Modulith's annotation, one initializer implements Spring Modulith's interface, and the endpoint lists which of six classes a `Class.forName` lookup finds. The names are constants, so the native build resolves each lookup against the class path of the image. Spring Modulith's `PackageInfo` and jspecify's `NullMarked` are positive controls that must be found, and `AliasFor`, `SpringBootApplication`, `ApplicationContext` and `Transactional` must not be. So a Spring jar on the class path fails the native test as it fails the JVM one. The check covers these four classes only, not the reachability of others. A Maven Enforcer `bannedDependencies` rule in `runtime/pom.xml` fails the build if `quarkus-modulith` ever pulls a Spring Boot or Spring Framework jar.
+
 ## Compatibility
 
 The extension is built against Quarkus 4.0.2.1 with Java 21 bytecode. This branch releases the Quarkus 4 line (2.x); the Quarkus 3.40 line (1.x) is released from the `1.x` maintenance branch, which differs in three places:
@@ -182,6 +184,7 @@ The freeze was amended additively. Each amendment is recorded in `api.adoc`:
 3. Module model: Spring's variants under other names where a frozen return type differs (`getJavaPackage()`, `getNamedInterfaceDetails()`, `getPublishedEventTypes()`, `getObjectComparator()`, `getBeans()` with `getSpringBeans()` deprecated).
 4. Externalization: `ParsedRoutingTarget`, the implemented `EventExternalizationConfiguration`, and in `events.externalization` the `EventExternalizer` and `ExternalizationStrategy` SPIs with their build items for transport extensions.
 5. Documentation, observability and testing: the documenter, observability and test APIs listed in `api.adoc`, `ModulithCapabilities` in `io.quarkiverse.modulith.runtime`, and `ModuleTestRuntimeConfig` in `io.quarkiverse.modulith.testing`.
+6. Spring Modulith API: `io.quarkiverse.modulith.ApplicationModuleInitializer` extends Spring Modulith's interface, and the duplicated annotation types and `quarkus.modulith.spring-annotations.enabled` are deprecated (compatible).
 
 ## Known gaps
 
