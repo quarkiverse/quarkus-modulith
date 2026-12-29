@@ -58,6 +58,8 @@ Mark the base package. The annotation is optional, but it makes the base package
 ----
 package com.acme.shop;
 
+import org.springframework.modulith.Modulith;
+
 @Modulith(systemName = "Shop", sharedModules = "common")
 public class ShopApplication {
 }
@@ -72,7 +74,7 @@ Declare what a module may depend on in its `package-info.java`:
 @ApplicationModule(allowedDependencies = { "order::events", "common" })
 package com.acme.shop.inventory;
 
-import io.quarkiverse.modulith.ApplicationModule;
+import org.springframework.modulith.ApplicationModule;
 ----
 
 Publish an event from the order module with a plain CDI `Event`:

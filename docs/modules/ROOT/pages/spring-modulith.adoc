@@ -2,23 +2,33 @@
 
 include::./includes/attributes.adoc[]
 
-Most declarations move over by changing imports. Spring Modulith's own annotations keep working too: with
-`quarkus.modulith.spring-annotations.enabled` (the default) the build reads `org.springframework.modulith` annotations
-from the class files, so a code base can migrate step by step without Spring at runtime.
+Module declarations move over without import changes. Spring Modulith's annotation types ship with Quarkus Modulith:
+`quarkus-modulith-api` depends on `org.springframework.modulith:spring-modulith-api`, which brings only jspecify. Its
+Spring Boot and Spring Framework dependencies are optional and never resolved. The build reads the
+`org.springframework.modulith` annotations from the class files, so Spring is not needed at runtime, also in a native
+executable. Do not exclude `spring-modulith-api` from `quarkus-modulith-api`: the deprecated
+`io.quarkiverse.modulith.ApplicationModuleInitializer` extends Spring Modulith's interface.
+
+Quarkus Modulith's own copies of these types in `io.quarkiverse.modulith` keep working and are deprecated since 2.1.0,
+planned for removal in 3.0.0. The compiler reports each use as a removal warning, so a build that fails on warnings
+must move to the `org.springframework.modulith` types first.
 
 [cols="1,1"]
 |===
 |Spring Modulith |Quarkus Modulith
 
 |`@Modulith`, `@Modulithic`
-|`io.quarkiverse.modulith.Modulith`, `Modulithic`, same attributes (`systemName`, `sharedModules`,
-`useFullyQualifiedModuleNames`, `additionalPackages`)
+|the same types, `org.springframework.modulith.Modulith` and `Modulithic`, with the same attributes (`systemName`,
+`sharedModules`, `useFullyQualifiedModuleNames`, `additionalPackages`). `@Modulith`'s `@SpringBootApplication`
+meta-annotation is ignored, Spring Boot is not needed. The `io.quarkiverse.modulith` copies are deprecated since 2.1.0
 
 |`@ApplicationModule(id, displayName, allowedDependencies, type)`
-|`io.quarkiverse.modulith.ApplicationModule`, same attributes and semantics
+|the same type, `org.springframework.modulith.ApplicationModule`, same semantics. The `io.quarkiverse.modulith` copy is
+deprecated since 2.1.0
 
 |`@NamedInterface(value, name, propagate)`, `@PackageInfo`
-|`io.quarkiverse.modulith.NamedInterface`, `PackageInfo`
+|the same types, `org.springframework.modulith.NamedInterface` and `PackageInfo`. The `io.quarkiverse.modulith` copies
+are deprecated since 2.1.0
 
 |jMolecules `@Module`, `@AggregateRoot`, `@DomainEvent`, `DomainEvent`
 |read the same way
@@ -41,7 +51,8 @@ The build verifies too, and the model is the injectable `ApplicationModules` bea
 |`io.quarkiverse.modulith.core.VerificationOptions`, plus `ModulithRule` for rules over the model
 
 |`ApplicationModuleInitializer`
-|`io.quarkiverse.modulith.ApplicationModuleInitializer`, run in module order at startup
+|the same type, `org.springframework.modulith.ApplicationModuleInitializer`, run in module order at startup. The
+`io.quarkiverse.modulith` interface extends it and is deprecated since 2.1.0
 
 |`ApplicationModulesRuntime`, `ApplicationRuntime`
 |same names in `io.quarkiverse.modulith.core`, provided as beans
@@ -57,7 +68,9 @@ with `quarkus.modulith.export.enabled=true`
 |`Event<T>.fire(event)` from CDI
 
 |`@ApplicationModuleListener`
-|`io.quarkiverse.modulith.ApplicationModuleListener`
+|`io.quarkiverse.modulith.ApplicationModuleListener`. Spring Modulith's lives in `spring-modulith-events-api` and
+needs Spring Framework at runtime. When it is on the class path anyway, the build reads it for the module model and the
+documentation, but events are only delivered to methods annotated with Quarkus Modulith's
 
 |`@TransactionalEventListener(AFTER_COMMIT)` with `@Async`
 |`@ApplicationModuleListener`, or CDI `@Observes(during = TransactionPhase.AFTER_SUCCESS)` for a synchronous observer
@@ -83,6 +96,11 @@ with `quarkus.modulith.export.enabled=true`
 
 == Differences
 
+* `quarkus.modulith.spring-annotations.enabled` (default `true`) is deprecated since 2.1.0. Spring Modulith's
+  annotations are the primary ones now, so switch it off only for a code base that carries `org.springframework.modulith`
+  annotations it wants ignored. It covers annotations only: beans implementing Spring Modulith's
+  `ApplicationModuleInitializer` run whatever its value.
+* Quarkus Modulith does not load `@SpringBootApplication` or any other Spring Boot or Spring Framework class.
 * Verification runs during the build and fails it by default. Spring Modulith verifies in a test, which also works
   here with `ApplicationModules.of`.
 * Test classes are left out of the model, like Spring Modulith's default.

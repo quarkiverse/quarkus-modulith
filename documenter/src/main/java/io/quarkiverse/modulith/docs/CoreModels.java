@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import io.quarkiverse.modulith.ApplicationModuleInitializer;
+import org.springframework.modulith.ApplicationModuleInitializer;
+
 import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.ApplicationModules;
 import io.quarkiverse.modulith.core.ArchitecturallyEvidentType;

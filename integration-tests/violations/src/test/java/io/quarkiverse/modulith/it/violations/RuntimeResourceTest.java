@@ -22,6 +22,8 @@ class RuntimeResourceTest {
                 "module of InvoiceService: billing",
                 "billing depends on: customer",
                 "customer internals: " + Expected.REPOSITORY,
-                "main class: " + ViolationsApplication.class.getName()));
+                "main class: " + ViolationsApplication.class.getName(),
+                "main class carries spring @Modulith: true",
+                "classes found: [org.springframework.modulith.PackageInfo, org.jspecify.annotations.NullMarked]"));
     }
 }

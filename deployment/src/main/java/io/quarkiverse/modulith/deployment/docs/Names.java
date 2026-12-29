@@ -36,8 +36,12 @@ final class Names {
     static final DotName JMOLECULES_REPOSITORY = DotName.createSimple("org.jmolecules.ddd.annotation.Repository");
     static final DotName JMOLECULES_AGGREGATE_ROOT = DotName.createSimple("org.jmolecules.ddd.annotation.AggregateRoot");
     static final DotName JMOLECULES_VALUE_OBJECT = DotName.createSimple("org.jmolecules.ddd.annotation.ValueObject");
-    static final DotName APPLICATION_MODULE_INITIALIZER = DotName
-            .createSimple("io.quarkiverse.modulith.ApplicationModuleInitializer");
+    /**
+     * Spring Modulith's interface and Quarkus Modulith's deprecated one, which extends it.
+     */
+    static final List<String> APPLICATION_MODULE_INITIALIZERS = List.of(
+            "org.springframework.modulith.ApplicationModuleInitializer",
+            "io.quarkiverse.modulith.ApplicationModuleInitializer");
 
     static final String UNCONFIGURED_VALUE = "org.eclipse.microprofile.config.configproperty.unconfigureddvalue";
 

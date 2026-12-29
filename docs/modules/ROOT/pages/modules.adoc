@@ -69,10 +69,26 @@ then apply to the type's package, which helps in languages without package annot
 
 === Spring Modulith's annotations
 
-With `quarkus.modulith.spring-annotations.enabled` (on by default) the annotations of `org.springframework.modulith`
-count like Quarkus Modulith's own: `@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`
-and `@ApplicationModuleListener`. They are read from the class files, Spring is not needed at runtime, so a code base
-can keep them while it migrates. jMolecules' `@Module` is read the same way.
+Modules are declared with Spring Modulith's annotation types `@ApplicationModule`, `@NamedInterface`, `@Modulith`,
+`@Modulithic` and `@PackageInfo` from `org.springframework.modulith`. They come with `quarkus-modulith-api`, which
+depends on `spring-modulith-api` without any Spring Boot or Spring Framework dependency. The build reads them from the
+class files, Spring is not needed at runtime. Spring Modulith's `@ApplicationModule` is meta-annotated with
+`@PackageInfo`, so a type annotated with it alone stands in for `package-info.java`. jMolecules' `@Module` is read the
+same way.
+
+[source,java]
+----
+@ApplicationModule(allowedDependencies = "inventory::api")
+package com.acme.shop.order;
+
+import org.springframework.modulith.ApplicationModule;
+----
+
+Quarkus Modulith's copies in `io.quarkiverse.modulith` are deprecated since 2.1.0 and read the same way. Putting both
+variants of an annotation on one element is unsupported, and the result is unspecified.
+Setting `quarkus.modulith.spring-annotations.enabled` (deprecated, `true` by default) to `false` makes the build
+ignore the `org.springframework.modulith` annotations, including Spring Modulith's `@ApplicationModuleListener`, for a
+code base that carries them without meaning them.
 
 == What a module exposes
 
@@ -268,7 +284,8 @@ reflection.
 
 == Module initializers
 
-Beans implementing `ApplicationModuleInitializer` run at startup, in the dependency order of their modules: an
-initializer runs after those of the modules its module depends on. The order is computed at build time. Within a
+Beans implementing `org.springframework.modulith.ApplicationModuleInitializer` (or the deprecated
+`io.quarkiverse.modulith.ApplicationModuleInitializer`, which extends it) run at startup, in the dependency order of
+their modules: an initializer runs after those of the modules its module depends on. The order is computed at build time. Within a
 module, `@Priority` (lower first) and then the class name decide. Each run is logged at `DEBUG` by
 `io.quarkiverse.modulith.runtime.initializer`.

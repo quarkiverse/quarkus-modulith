@@ -89,10 +89,14 @@ public interface ModulithBuildTimeConfig {
 
         /**
          * Whether {@code org.springframework.modulith} annotations ({@code @ApplicationModule}, {@code @NamedInterface},
-         * {@code @Modulith}, {@code @Modulithic}, {@code @PackageInfo}, {@code @ApplicationModuleListener}) count like
-         * Quarkus Modulith's own, so a code base can keep them while it migrates. The annotations are read from the
-         * class files, Spring is not needed.
+         * {@code @Modulith}, {@code @Modulithic}, {@code @PackageInfo}, {@code @ApplicationModuleListener}) count. The
+         * annotations are read from the class files, Spring is not needed. Beans implementing Spring Modulith's
+         * {@code ApplicationModuleInitializer} run whatever the value.
+         *
+         * @deprecated Declare modules with Spring Modulith's annotations; to have some ignored, remove them. The
+         *             property goes away in 3.0.0.
          */
+        @Deprecated(since = "2.1.0")
         @WithDefault("true")
         boolean enabled();
     }

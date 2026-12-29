@@ -10,7 +10,13 @@ import java.lang.annotation.Target;
  * Exposes a sub-package (when placed on its {@code package-info.java}) or a single type of a module to other modules
  * under a name. Other modules can then refer to it in {@link ApplicationModule#allowedDependencies()} as
  * {@code module::name}.
+ * <p>
+ * Spring Modulith's {@code @NamedInterface} is on the class path through this artifact. Prefer it.
+ *
+ * @deprecated Use {@link org.springframework.modulith.NamedInterface}, which Quarkus Modulith reads the same way.
+ *             Planned for removal in 3.0.0.
  */
+@Deprecated(since = "2.1.0", forRemoval = true)
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ ElementType.PACKAGE, ElementType.TYPE })

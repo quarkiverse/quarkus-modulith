@@ -10,9 +10,13 @@ import java.lang.annotation.Target;
  * Customizes an application module. Put it on the {@code package-info.java} of a module's base package, or on a type
  * of that package annotated with {@link PackageInfo}. On a sub-package of a module it declares a nested module.
  * <p>
- * The attribute names and semantics follow Spring Modulith's {@code @ApplicationModule} so that existing module
- * declarations can be moved over by changing the import.
+ * The attribute names and semantics follow Spring Modulith's {@code @ApplicationModule}, which is on the class path
+ * through this artifact. Prefer it.
+ *
+ * @deprecated Use {@link org.springframework.modulith.ApplicationModule}, which Quarkus Modulith reads the same way.
+ *             Planned for removal in 3.0.0.
  */
+@Deprecated(since = "2.1.0", forRemoval = true)
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ ElementType.PACKAGE, ElementType.TYPE })

@@ -10,25 +10,13 @@
     </parent>
     <artifactId>quarkus-modulith-integration-tests-spring-compat</artifactId>
     <name>Quarkus Modulith - Integration Tests - Spring compatibility</name>
-    <description>The package structure of a Spring Modulith 2.1 application, with nine modules, that keeps Spring Modulith's annotations. Its ModularityTests compiles against quarkus-modulith-core and quarkus-modulith-documenter after an import change.</description>
+    <description>The package structure of a Spring Modulith 2.1 application, with nine modules, that keeps Spring Modulith's annotations, which quarkus-modulith brings through quarkus-modulith-api. Its ModularityTests compiles against quarkus-modulith-core and quarkus-modulith-documenter after an import change.</description>
 
     <dependencies>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith</artifactId>
             <version>${project.version}</version>
-        </dependency>
-        <!-- Only the annotations, read from the class files by the Quarkus build -->
-        <dependency>
-            <groupId>org.springframework.modulith</groupId>
-            <artifactId>spring-modulith-api</artifactId>
-            <version>2.1.2</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>

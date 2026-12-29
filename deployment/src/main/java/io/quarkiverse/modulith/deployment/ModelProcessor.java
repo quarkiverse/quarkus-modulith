@@ -63,8 +63,8 @@ class ModelProcessor {
         IndexView index = CompositeIndex.create(applicationArchives.stream().map(ApplicationArchive::getIndex).toList());
         ArchiveClassFiles files = new ArchiveClassFiles(applicationArchives, config.verification().includeTestClasses());
         Optional<String> basePackage = config.basePackage();
-        boolean annotated = ModuleModelBuilder.hasModulithType(index, config.springAnnotations().enabled(),
-                files::isTestClass);
+        boolean springAnnotations = springAnnotations(config);
+        boolean annotated = ModuleModelBuilder.hasModulithType(index, springAnnotations, files::isTestClass);
         if (basePackage.isEmpty() && !annotated) {
             Optional<String> inferred = ModuleModelBuilder.commonPackage(archives.getRootArchive().getIndex()
                     .getKnownClasses().stream().map(ClassInfo::name).map(Object::toString).collect(Collectors.toSet()));
@@ -79,7 +79,7 @@ class ModelProcessor {
         ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
         ModuleModelBuilder builder = new ModuleModelBuilder(index, files.classNames(), files)
                 .basePackage(basePackage)
-                .springAnnotations(config.springAnnotations().enabled())
+                .springAnnotations(springAnnotations)
                 .testClasses(files::isTestClass)
                 .classLoader(classLoader)
                 .settings(settings -> configure(settings, config));
@@ -125,8 +125,16 @@ class ModelProcessor {
                 config.sharedModules().orElse(List.of()), config.additionalPackages().orElse(List.of()),
                 config.useFullyQualifiedModuleNames(), config.detectionStrategy().orElse(""),
                 config.ignoredPackages().orElse(List.of()), settings.ignoredClasses(),
-                config.springAnnotations().enabled(), settings.classLoader(),
+                springAnnotations(config), settings.classLoader(),
                 config.verification().allowFieldInjection());
+    }
+
+    /**
+     * Reads the deprecated {@code quarkus.modulith.spring-annotations.enabled} in one place.
+     */
+    @SuppressWarnings("deprecation")
+    private static boolean springAnnotations(ModulithBuildTimeConfig config) {
+        return config.springAnnotations().enabled();
     }
 
     /**

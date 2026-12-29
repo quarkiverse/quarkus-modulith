@@ -1,6 +1,6 @@
 package io.quarkiverse.modulith.it.violations;
 
-import io.quarkiverse.modulith.Modulith;
+import org.springframework.modulith.Modulith;
 
 @Modulith(systemName = "Billing")
 public class ViolationsApplication {

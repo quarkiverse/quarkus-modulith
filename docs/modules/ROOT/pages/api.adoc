@@ -8,14 +8,17 @@ Everything in a `runtime` or `deployment` package is internal and may change in 
 
 == Annotations and application API
 
-Artifact `quarkus-modulith-api`, a plain jar without Quarkus dependency.
+Artifact `quarkus-modulith-api`, a plain jar without Quarkus or Spring Framework dependency. It depends on `org.springframework.modulith:spring-modulith-api`, whose Spring dependencies are optional.
 
 [cols="1,2"]
 |===
 |Package |Types
 
+|`org.springframework.modulith` (from `spring-modulith-api`)
+|`@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`, `ApplicationModuleInitializer`
+
 |`io.quarkiverse.modulith`
-|`@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`, `@ApplicationModuleListener`, `ApplicationModuleInitializer`
+|`@ApplicationModuleListener`; deprecated since 2.1.0 and planned for removal in 3.0.0: `@ApplicationModule`, `@NamedInterface`, `@Modulith`, `@Modulithic`, `@PackageInfo`, `ApplicationModuleInitializer`
 
 |`io.quarkiverse.modulith.events`
 |`EventPublication`, `CompletedEventPublications`, `IncompleteEventPublications`, `FailedEventPublications`, `ResubmissionOptions`, `@Externalized`, `RoutingTarget`, `EventExternalized`, `ExternalizationMode`, `EventExternalizationConfiguration`
@@ -75,3 +78,4 @@ Each artifact owns its own prefix. `quarkus.modulith` (base package, verificatio
 * Event publication: `io.quarkiverse.modulith.events` adds `AbandonedEventPublications` and `ConditionalEventListener`. `io.quarkiverse.modulith.events.spi` adds `TransactionRunner` (transactions with and without Narayana) and `ReadOnlyTransactions` (read-only listener transactions of a store). `io.quarkiverse.modulith.events.core` adds `PageCriteria` and `PublicationCursor`, and `EventPublicationRepository` gains paged reads, staleness marking and counted deletes as default methods, so existing stores keep compiling. `io.quarkiverse.modulith.events.config` adds `CompletionMode` (with `ARCHIVE`) and `EventsFixedConfig`, which now holds the completion mode because stores derive their mapping from it. `quarkus-modulith-events-tck` adds `DeleteCompletionModeContract`, `ArchiveCompletionModeContract` and `Publications`. `DefaultEventPublicationRegistry` has a public constructor for registries outside CDI.
 * API freeze amendments (additive): `io.quarkiverse.modulith.events.AbandonedEventPublications`, `io.quarkiverse.modulith.events.ConditionalEventListener`, `io.quarkiverse.modulith.events.spi.TransactionRunner`, `io.quarkiverse.modulith.events.spi.ReadOnlyTransactions` and `io.quarkiverse.modulith.events.spi.SerializationFailures` are new frozen types. `IncompleteEventPublications#resubmitIncompletePublications(ResubmissionOptions)` is implemented by the registry instead of a throwing default, and `@ApplicationModuleListener`'s `condition`, `propagation` and `readOnlyTransaction` are honored. `EventPublicationRegistry` and `EventPublicationRepository` gained `afterCommit` and `deletePublicationsCounting` as default methods.
 * Further amendments: `EventPublicationRepository#claim(UUID, Set<Status>, Instant, Instant)` (compare-and-set claim with stale takeover), `EventPublicationRepository#findIncompletePublications(PublicationTargetIdentifier, Set<Status>, PageCriteria)` (one listener's page, filtered in the database), the constant `EventPublicationRepository.STALEABLE`, and `io.quarkiverse.modulith.events.core.ResubmissionExclusion` (listeners the registry does not resubmit).
+* Spring Modulith API (compatible): `io.quarkiverse.modulith.ApplicationModuleInitializer` extends `org.springframework.modulith.ApplicationModuleInitializer`, and beans implementing Spring Modulith's interface run at startup. The duplicated annotation types in `io.quarkiverse.modulith` and `quarkus.modulith.spring-annotations.enabled` are deprecated.

@@ -12,7 +12,7 @@ public interface ApplicationModuleInformation {
     /**
      * Returned by {@link #getDeclaredDependencies()} when the module does not restrict its dependencies.
      */
-    String OPEN_TOKEN = io.quarkiverse.modulith.ApplicationModule.OPEN_TOKEN;
+    String OPEN_TOKEN = org.springframework.modulith.ApplicationModule.OPEN_TOKEN;
 
     /**
      * @return the information declared on the given package, the package itself without its sub-packages

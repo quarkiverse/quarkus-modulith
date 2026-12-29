@@ -95,8 +95,9 @@ class ModulithDevUiProcessorTest {
                 new ModuleListenersBuildItem(List.of()), documentation, new Capabilities(Set.of()));
 
         // assert
-        assertThat(card.getBuildTimeData().get("initializers").getContent()).isEqualTo(List.of(Map.of("module", "order",
-                "type", "io.quarkiverse.modulith.deployment.docs.fixtures.app.order.OrderInit")));
+        assertThat(card.getBuildTimeData().get("initializers").getContent()).isEqualTo(List.of(
+                Map.of("module", "order", "type", "io.quarkiverse.modulith.deployment.docs.fixtures.app.order.OrderInit"),
+                Map.of("module", "order", "type", APP + "order.OrderSeeder")));
     }
 
     @Test
@@ -115,10 +116,11 @@ class ModulithDevUiProcessorTest {
                 Map.entry("namedInterfaces", List.of()),
                 Map.entry("exposedTypes", Stream.of("Holder", "Holder$Inner", "ItemOwner", "OrderCancelled",
                         "OrderCompleted", "OrderConfig", "OrderConfig$Extra", "OrderConfig$Limits", "OrderInit",
-                        "OrderService", "OrderView", "Settings", "Timeouts").map(it -> APP + "order." + it).toList()),
+                        "OrderSeeder", "OrderService", "OrderView", "Settings", "Timeouts").map(it -> APP + "order." + it)
+                        .toList()),
                 Map.entry("publishedEvents", List.of(APP + "order.OrderCancelled", APP + "order.OrderCompleted",
                         APP + "order.internal.InternalEvent")),
-                Map.entry("listenedEvents", List.of()), Map.entry("classCount", 18)));
+                Map.entry("listenedEvents", List.of()), Map.entry("classCount", 19)));
     }
 
     @Test

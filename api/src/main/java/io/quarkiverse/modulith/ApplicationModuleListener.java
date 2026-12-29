@@ -22,6 +22,10 @@ import jakarta.transaction.Transactional.TxType;
  * <p>
  * This is the equivalent of Spring Modulith's {@code @ApplicationModuleListener}. Like there, the annotation may be
  * used as a meta-annotation on a custom listener annotation, at any depth.
+ * <p>
+ * Unlike the module annotations it has no Spring Modulith replacement: Spring Modulith's annotation lives in
+ * {@code spring-modulith-events-api} and needs Spring Framework at runtime. Quarkus Modulith reads that one only for
+ * the module model and the documentation, and delivers events to the methods annotated with this one.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

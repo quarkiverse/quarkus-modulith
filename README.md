@@ -9,11 +9,11 @@
 
 Quarkus Modulith brings [Spring Modulith](https://spring.io/projects/spring-modulith) 2.1 to Quarkus. You keep one deployable application, split into modules by package, and the build checks that the modules respect each other's boundaries. Modules talk through events with a transactional outbox, and the build documents the result.
 
-The module model is computed from the Jandex index and the class files during the build. Nothing is scanned at runtime, so native executables behave like the JVM. Annotation names, attributes, rule semantics, violation messages and the `event_publication` table match Spring Modulith, so a migration is mostly an import change. [The migration page](docs/modules/ROOT/pages/spring-modulith.adoc) maps the Spring Modulith 2.1.2 features to their Quarkus counterparts.
+The module model is computed from the Jandex index and the class files during the build. Nothing is scanned at runtime, so native executables behave like the JVM. Annotation names, attributes, rule semantics, violation messages and the `event_publication` table match Spring Modulith, and the module annotations are Spring Modulith's own types, so a migration changes few imports. [The migration page](docs/modules/ROOT/pages/spring-modulith.adoc) maps the Spring Modulith 2.1.2 features to their Quarkus counterparts.
 
 ## Features
 
-* **Modules and verification.** Each direct sub-package of the base package is a module (or only annotated packages, or a custom strategy). `@ApplicationModule` (`id`, `displayName`, `allowedDependencies`, `type`), `@NamedInterface` (with propagation), nested modules, shared modules, `@Modulith`/`@Modulithic`, `@PackageInfo`, jMolecules `@Module`, and the Spring Modulith annotations themselves during a migration. The build fails on cycles between closed modules, access to internals, and dependencies `allowedDependencies` does not list. `ApplicationModules.of(App.class).verify()` also works in a plain JUnit test, with ArchUnit and jMolecules rules when they are on the class path.
+* **Modules and verification.** Each direct sub-package of the base package is a module (or only annotated packages, or a custom strategy). `@ApplicationModule` (`id`, `displayName`, `allowedDependencies`, `type`), `@NamedInterface` (with propagation), nested modules, shared modules, `@Modulith`/`@Modulithic`, `@PackageInfo` and jMolecules `@Module`. These are Spring Modulith's own annotation types (`spring-modulith-api`, no Spring runtime), so module declarations move over without import changes. The build fails on cycles between closed modules, access to internals, and dependencies `allowedDependencies` does not list. `ApplicationModules.of(App.class).verify()` also works in a plain JUnit test, with ArchUnit and jMolecules rules when they are on the class path.
 * **Runtime model.** An `ApplicationModules` bean read from a compressed resource on first use, `ApplicationModuleInitializer` beans run in module dependency order at startup, and `/q/modulith` with Spring's actuator JSON (dev and test mode, or on explicit opt-in).
 * **Module events.** `@ApplicationModuleListener` runs after the publishing transaction commits, asynchronously, in a new transaction, with `condition`, `propagation`, `readOnlyTransaction` and composed annotations. CDI `AFTER_SUCCESS` observers go through the registry too.
 * **Event publication registry.** Every delivery is stored in the publishing transaction (`PUBLISHED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RESUBMITTED`), with republish on restart, scheduled resubmission, staleness monitoring, `UPDATE`/`DELETE`/`ARCHIVE` completion modes, and multi-instance safety through compare-and-set claims. Stores: Hibernate ORM, JDBC (H2, HSQLDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, v1 and v2 schemas), MongoDB and Neo4j.
@@ -30,7 +30,7 @@ The module model is computed from the Jandex index and the class files during th
 |---|---|
 | `quarkus-modulith` | The core extension: module model, build-time verification, listeners, initializers, docs at build, `/q/modulith`, Dev UI |
 | `quarkus-modulith-dev` | Dev UI backend, added by Quarkus in dev mode only (do not declare it) |
-| `quarkus-modulith-api` | Annotations and the events API, without any Quarkus dependency |
+| `quarkus-modulith-api` | Annotations and the events API, without any Quarkus dependency, plus Spring Modulith's annotation types through `spring-modulith-api` |
 | `quarkus-modulith-core` | Module model and verification, usable in a plain JUnit test (`ApplicationModules.of`) |
 | `quarkus-modulith-events` | Registry core: lifecycle, jobs, repository and serializer SPI, externalization core |
 | `quarkus-modulith-events-jpa` | Registry store on Hibernate ORM |
@@ -48,7 +48,7 @@ The module model is computed from the Jandex index and the class files during th
 | `quarkus-modulith-apt` | Annotation processor recording Javadoc for canvases and the Dev UI |
 | `quarkus-modulith-junit` | Module tests, scenarios, published events (test scope) |
 | `quarkus-modulith-junit-changes` | Change-aware test execution (test scope) |
-| `quarkus-modulith-bom` | Version alignment |
+| `quarkus-modulith-bom` | Version alignment, including `spring-modulith-api` |
 
 ## Quick start
 
@@ -105,6 +105,8 @@ Add the extensions you need, without versions:
 Mark the base package (optional) and declare a module:
 
 ```java
+import org.springframework.modulith.Modulith;
+
 @Modulith(systemName = "Shop", sharedModules = "common")
 public class ShopApplication {
 }
@@ -114,7 +116,7 @@ public class ShopApplication {
 @ApplicationModule(allowedDependencies = { "order::events", "common" })
 package com.acme.shop.inventory;
 
-import io.quarkiverse.modulith.ApplicationModule;
+import org.springframework.modulith.ApplicationModule;
 ```
 
 Publish with a plain CDI `Event` and listen in another module:

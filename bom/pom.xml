@@ -26,6 +26,11 @@
         <tag>HEAD</tag>
     </scm>
 
+    <properties>
+        <!-- Spring Modulith's annotation types, without Spring: its Spring dependencies are optional -->
+        <spring-modulith-api.version>2.2.0</spring-modulith-api.version>
+    </properties>
+
     <dependencyManagement>
         <dependencies>
             <dependency>
@@ -187,6 +192,11 @@
                 <groupId>io.quarkiverse.modulith</groupId>
                 <artifactId>quarkus-modulith-events-tck</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.modulith</groupId>
+                <artifactId>spring-modulith-api</artifactId>
+                <version>${spring-modulith-api.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

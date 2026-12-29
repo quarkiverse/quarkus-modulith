@@ -429,7 +429,7 @@ class ShopModelTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({ "deprecation", "removal" })
     void listsTheBeansOfAType() {
         // act
         List<ModuleBean> initializers = module("inventory").getBeans(ApplicationModuleInitializer.class);
@@ -438,6 +438,8 @@ class ShopModelTest {
         assertThat(initializers).extracting(ModuleBean::toString)
                 .containsExactly(BASE + ".inventory.InventoryInitializer");
         assertThat(module("inventory").getSpringBeans(ApplicationModuleInitializer.class)).isEqualTo(initializers);
+        assertThat(module("inventory").getBeans(org.springframework.modulith.ApplicationModuleInitializer.class))
+                .isEqualTo(initializers);
     }
 
     @Test
