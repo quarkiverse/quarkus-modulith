@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -22,6 +23,7 @@ import io.quarkiverse.modulith.events.externalization.fakes.DirectExecutor;
 import io.quarkiverse.modulith.events.externalization.fakes.FakeTransport;
 import io.quarkiverse.modulith.events.externalization.fakes.FixedConfig;
 import io.quarkiverse.modulith.events.externalization.fakes.RecordingEvent;
+import io.quarkiverse.modulith.events.externalization.runtime.FanOutTransport;
 import io.quarkiverse.modulith.events.externalization.runtime.RoutingResolver;
 
 class EventExternalizerTest {
@@ -42,7 +44,7 @@ class EventExternalizerTest {
                 .build();
     }
 
-    private EventExternalizer externalizer(FakeTransport transport, boolean serialize,
+    private EventExternalizer externalizer(EventExternalizationTransport transport, boolean serialize,
             RecordingEvent<EventExternalized<Object, Object>> fired) {
         EventExternalizer externalizer = new EventExternalizer();
         externalizer.configuration = configuration(serialize);
@@ -73,6 +75,126 @@ class EventExternalizerTest {
         assertThat(sent.getTarget()).isEqualTo(TARGET);
         assertThat(sent.getBrokerResult()).isEqualTo("offset-1");
         assertThat(events.fired()).containsExactly(sent);
+    }
+
+    @Test
+    void sendsThroughEveryTransportAndFiresTheResultOfEach() throws Exception {
+        // arrange
+        FakeTransport first = new FakeTransport(() -> CompletableFuture.completedFuture("offset-1"));
+        FakeTransport second = new FakeTransport(() -> CompletableFuture.completedFuture("message-2"));
+        FanOutTransport transports = new FanOutTransport(List.of(first, second));
+
+        // act
+        EventExternalized<Object, Object> sent = externalizer(transports, false, events).externalize("hello").get();
+
+        // assert
+        assertThat(first.sent()).containsExactly(List.of("HELLO", TARGET, Map.of("length", 5)));
+        assertThat(second.sent()).containsExactly(List.of("HELLO", TARGET, Map.of("length", 5)));
+        assertThat(sent.getBrokerResult()).isEqualTo("offset-1");
+        assertThat(events.fired()).extracting(EventExternalized::getBrokerResult)
+                .containsExactly("offset-1", "message-2");
+        assertThat(events.fired()).allSatisfy(fired -> assertThat(fired.getEvent()).isEqualTo("hello"));
+    }
+
+    @Test
+    void failsOnceEveryTransportCompletedWhenOneOfThemFails() {
+        // arrange
+        IllegalStateException down = new IllegalStateException("second broker down");
+        CompletableFuture<Object> slow = new CompletableFuture<>();
+        FakeTransport first = new FakeTransport(() -> slow);
+        FakeTransport second = new FakeTransport(() -> CompletableFuture.failedFuture(down));
+        FanOutTransport transports = new FanOutTransport(List.of(first, second));
+
+        // act
+        CompletableFuture<EventExternalized<Object, Object>> sent = externalizer(transports, false, events)
+                .externalize("hello");
+        boolean doneBeforeTheSlowTransport = sent.isDone();
+        slow.complete("offset-1");
+
+        // assert
+        assertThat(doneBeforeTheSlowTransport).isFalse();
+        assertThatThrownBy(sent::get).isInstanceOf(ExecutionException.class).hasCause(down);
+        assertThat(events.fired()).extracting(EventExternalized::getBrokerResult).containsExactly("offset-1");
+    }
+
+    @Test
+    void reportsTheFirstFailedTransportInOrder() {
+        // arrange
+        IllegalStateException firstDown = new IllegalStateException("first broker down");
+        FakeTransport first = new FakeTransport(() -> {
+            throw firstDown;
+        });
+        FakeTransport second = new FakeTransport(() -> null);
+        FanOutTransport transports = new FanOutTransport(List.of(first, second));
+
+        // act
+        CompletableFuture<EventExternalized<Object, Object>> sent = externalizer(transports, false, events)
+                .externalize("hello");
+
+        // assert
+        assertThatThrownBy(sent::get).isInstanceOf(ExecutionException.class).hasCause(firstDown);
+        assertThat(second.sent()).hasSize(1);
+        assertThat(events.fired()).isEmpty();
+    }
+
+    @Test
+    void attachesTheFailuresOfTheOtherTransportsToTheFirstOne() {
+        // arrange
+        IllegalStateException firstDown = new IllegalStateException("first broker down");
+        IllegalStateException secondDown = new IllegalStateException("second broker down");
+        FanOutTransport transports = new FanOutTransport(List.of(
+                new FakeTransport(() -> CompletableFuture.failedFuture(firstDown)),
+                new FakeTransport(() -> CompletableFuture.failedFuture(secondDown)),
+                new FakeTransport(() -> CompletableFuture.failedFuture(firstDown))));
+
+        // act
+        CompletableFuture<?> sent = transports.externalize("payload", TARGET, Map.of()).toCompletableFuture();
+
+        // assert
+        assertThatThrownBy(sent::get).isInstanceOf(ExecutionException.class).hasCause(firstDown);
+        assertThat(firstDown.getSuppressed()).containsExactly(secondDown);
+    }
+
+    @Test
+    void sendsToEveryTransportWhenUsedAsATransport() throws Exception {
+        // arrange
+        FakeTransport first = new FakeTransport(() -> CompletableFuture.completedFuture("offset-1"));
+        FakeTransport second = new FakeTransport(() -> CompletableFuture.completedFuture(null));
+        FanOutTransport transports = new FanOutTransport(List.of(first, second));
+
+        // act
+        Object results = transports.externalize("payload", TARGET, Map.of()).toCompletableFuture().get();
+
+        // assert
+        assertThat(results).isEqualTo(Arrays.asList("offset-1", null));
+        assertThat(first.sent()).containsExactly(List.of("payload", TARGET, Map.of()));
+        assertThat(second.sent()).containsExactly(List.of("payload", TARGET, Map.of()));
+        assertThat(transports.transports()).containsExactly(first, second);
+    }
+
+    @Test
+    void failsAsATransportWhenOneTransportThrowsOrReturnsNothing() {
+        // arrange
+        IllegalStateException refused = new IllegalStateException("refused");
+        FakeTransport acknowledging = new FakeTransport(() -> CompletableFuture.completedFuture("offset-1"));
+        FakeTransport silent = new FakeTransport(() -> null);
+        FakeTransport throwing = new FakeTransport(() -> {
+            throw refused;
+        });
+
+        // act
+        CompletableFuture<?> withSilent = new FanOutTransport(List.of(acknowledging, silent))
+                .externalize("payload", TARGET, Map.of()).toCompletableFuture();
+        CompletableFuture<?> withThrowing = new FanOutTransport(List.of(throwing, silent))
+                .externalize("payload", TARGET, Map.of()).toCompletableFuture();
+
+        // assert
+        assertThatThrownBy(withSilent::get).isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(IllegalStateException.class)
+                .hasRootCauseMessage("The externalization transport " + FakeTransport.class.getName()
+                        + " returned null");
+        assertThatThrownBy(withThrowing::get).isInstanceOf(ExecutionException.class).hasCause(refused);
+        assertThat(acknowledging.sent()).hasSize(1);
     }
 
     @Test

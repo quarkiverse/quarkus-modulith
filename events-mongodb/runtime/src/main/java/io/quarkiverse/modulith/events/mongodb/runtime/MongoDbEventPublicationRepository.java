@@ -14,6 +14,7 @@ import static com.mongodb.client.model.Updates.set;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +41,8 @@ import com.mongodb.MongoException;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.UpdateOptions;
 
@@ -50,6 +53,7 @@ import io.quarkiverse.modulith.events.core.FailedCriteria;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.PublicationTargetIdentifier;
 import io.quarkiverse.modulith.events.core.StoredPublication;
+import io.quarkiverse.modulith.events.core.StoredStatus;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
 
 /**
@@ -65,6 +69,10 @@ import io.quarkiverse.modulith.events.core.TargetEventPublication;
  * A document without {@code status}, written by Spring Modulith 1.x, is {@code COMPLETED} when it has a completion
  * date and {@code FAILED} otherwise, in reads, status filters, claims and the failed publications, like the JDBC and
  * Neo4j stores and Spring Modulith 2.1.2. The staleness monitor leaves such documents alone.
+ * <p>
+ * An abandoned document has the status {@code ABANDONED} and a completion date, as Spring Modulith 2.2 writes it. A
+ * completed one is any other document with a completion date, whatever its status: older versions of Spring Modulith
+ * did not always update the status on completion.
  */
 @Singleton
 public class MongoDbEventPublicationRepository implements EventPublicationRepository {
@@ -88,11 +96,14 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
     private static final List<String> STALEABLE_NAMES = STALEABLE.stream().map(Status::name).sorted().toList();
     private static final JsonWriterSettings JSON = JsonWriterSettings.builder().outputMode(JsonMode.RELAXED).build();
     private static final Logger LOG = Logger.getLogger(MongoDbEventPublicationRepository.class);
+    private static final Bson COMPLETED = and(ne(COMPLETION_DATE, null), ne(STATUS, Status.ABANDONED.name()));
+    private static final Bson ABANDONED = eq(STATUS, Status.ABANDONED.name());
 
     private final MongoStore store;
     private final MongoCollection<BsonDocument> publications;
     private final MongoCollection<BsonDocument> archive;
     private final MongoCollection<BsonDocument> completed;
+    private final StoredStatus statuses = new StoredStatus();
 
     @Inject
     public MongoDbEventPublicationRepository(MongoStore store) {
@@ -151,6 +162,64 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
         }
     }
 
+    /**
+     * One conditional write decides, so a publication another instance claimed, is delivering or completed in the
+     * meantime is left alone. Like {@link #claim}, it runs outside the client session, where a concurrent write of the
+     * same document makes the condition match nothing instead of failing with a write conflict.
+     * <p>
+     * In archive mode the conditional write marks the document abandoned, then the document is copied to the archive
+     * and removed. These are three writes: an instance that stops between them leaves the abandoned document in the
+     * publication collection, where no query about incomplete publications finds it.
+     */
+    @Override
+    public boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        if (store.sessions().discardsWrites()) {
+            return false;
+        }
+        Bson byId = eq(ID, id(identifier));
+        List<Bson> conditions = new ArrayList<>(List.of(byId, eq(COMPLETION_DATE, null)));
+        expectedStatus.map(status -> statusIn(Set.of(status))).ifPresent(conditions::add);
+        Bson filter = and(conditions);
+        Bson abandoned = combine(set(COMPLETION_DATE, date(abandonmentDate)), set(STATUS, Status.ABANDONED.name()));
+        CompletionMode completion = store.completion();
+        if (completion == CompletionMode.DELETE) {
+            return publications.deleteOne(filter).getDeletedCount() == 1;
+        }
+        if (completion == CompletionMode.UPDATE) {
+            return publications.updateOne(filter, abandoned).getMatchedCount() == 1;
+        }
+        BsonDocument archived = publications.findOneAndUpdate(filter, abandoned,
+                new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
+        if (Objects.isNull(archived)) {
+            return false;
+        }
+        archived.remove(ID);
+        archive.updateOne(byId, new BsonDocument("$setOnInsert", archived), new UpdateOptions().upsert(true));
+        publications.deleteOne(byId);
+        return true;
+    }
+
+    @Override
+    public Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return read(find(publications, and(eq(ID, id(identifier)), eq(COMPLETION_DATE, null))).limit(1)).stream()
+                .findFirst();
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications() {
+        return read(find(completed, ABANDONED));
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        return read(page(completed, ABANDONED, criteria));
+    }
+
+    @Override
+    public int deleteAbandonedPublicationsBefore(Instant instant) {
+        return delete(completed, and(ABANDONED, lt(COMPLETION_DATE, date(instant))));
+    }
+
     @Override
     public void markFailed(UUID identifier) {
         update(and(eq(ID, id(identifier)), eq(COMPLETION_DATE, null)), set(STATUS, Status.FAILED.name()));
@@ -186,7 +255,7 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
 
     @Override
     public List<TargetEventPublication> findCompletedPublications() {
-        return read(find(completed, ne(COMPLETION_DATE, null)));
+        return read(find(completed, COMPLETED));
     }
 
     /**
@@ -216,7 +285,7 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
 
     @Override
     public List<TargetEventPublication> findCompletedPublications(PageCriteria criteria) {
-        return read(page(completed, ne(COMPLETION_DATE, null), criteria));
+        return read(page(completed, COMPLETED, criteria));
     }
 
     @Override
@@ -291,7 +360,7 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
 
     @Override
     public void deleteCompletedPublications() {
-        delete(completed, ne(COMPLETION_DATE, null));
+        delete(completed, COMPLETED);
     }
 
     @Override
@@ -301,19 +370,27 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
 
     @Override
     public int deleteCompletedPublicationsCompletedBefore(Instant instant) {
-        return delete(completed, lt(COMPLETION_DATE, date(instant)));
+        return delete(completed, and(lt(COMPLETION_DATE, date(instant)), ne(STATUS, Status.ABANDONED.name())));
     }
 
     /**
-     * Older publications can have a completion date without the status, as in Spring Modulith.
+     * Older publications can have a completion date without the status, as in Spring Modulith: every publication with
+     * a completion date is completed, unless it is abandoned.
      */
     private static Bson byStatus(Status status) {
-        return status == Status.COMPLETED ? ne(COMPLETION_DATE, null)
-                : and(statusIn(Set.of(status)), eq(COMPLETION_DATE, null));
+        return switch (status) {
+            case COMPLETED -> COMPLETED;
+            case ABANDONED -> ABANDONED;
+            default -> and(statusIn(Set.of(status)), eq(COMPLETION_DATE, null));
+        };
     }
 
+    /**
+     * @return the collection publications with the status are in: completed and abandoned ones are in the archive in
+     *         archive mode
+     */
     private MongoCollection<BsonDocument> collectionOf(Status status) {
-        return status == Status.COMPLETED ? completed : publications;
+        return status.isTerminal() ? completed : publications;
     }
 
     private long update(Bson filter, Bson update) {
@@ -380,8 +457,8 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
     }
 
     /**
-     * @throws IllegalArgumentException for an unknown status, which fails the whole read rather than hiding the
-     *         document
+     * An abandoned document reads as abandoned, any other document with a completion date as completed, and a status
+     * this version does not know as a missing one, see {@link StoredStatus}.
      */
     TargetEventPublication map(BsonDocument document) {
         UUID id = document.getBinary(ID).asUuid(store.uuidRepresentation());
@@ -389,8 +466,9 @@ public class MongoDbEventPublicationRepository implements EventPublicationReposi
         String eventType = document.containsKey(EVENT_TYPE) ? document.getString(EVENT_TYPE).getValue()
                 : event.asDocument().getString(CLASS).getValue();
         Optional<Instant> completionDate = instant(document.get(COMPLETION_DATE));
-        Status status = completionDate.isPresent() ? Status.COMPLETED
-                : Status.valueOf(document.getString(STATUS, new BsonString(Status.FAILED.name())).getValue());
+        Status stored = statuses.read(Optional.ofNullable(document.get(STATUS)).filter(BsonValue::isString)
+                .map(value -> value.asString().getValue()).orElse(null), completionDate);
+        Status status = completionDate.isPresent() && stored != Status.ABANDONED ? Status.COMPLETED : stored;
         return new StoredPublication(id, eventType, serialized(event), store.serializer(),
                 PublicationTargetIdentifier.of(document.getString(LISTENER_ID).getValue()),
                 Instant.ofEpochMilli(document.getDateTime(PUBLICATION_DATE).getValue()), completionDate, status,

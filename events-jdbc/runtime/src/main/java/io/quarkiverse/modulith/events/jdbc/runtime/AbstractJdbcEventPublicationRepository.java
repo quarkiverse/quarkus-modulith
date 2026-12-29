@@ -33,45 +33,52 @@ public abstract class AbstractJdbcEventPublicationRepository implements EventPub
     final JdbcOperations operations;
     final JdbcRepositorySettings settings;
     final String columns;
+    final String completedCondition;
 
     private final String sqlFindIncomplete;
+    private final String sqlFindIncompleteById;
     private final String sqlFindIncompleteBefore;
     private final String sqlFindByEventAndListener;
     private final String sqlFindCompleted;
     private final String sqlComplete;
     private final String sqlArchive;
-    private final String sqlDeleteById;
+    final String sqlDeleteById;
     private final String sqlDeleteCompleted;
     private final String sqlDeleteCompletedBefore;
 
     /**
      * @param columns the columns every select reads
+     * @param completedCondition the condition of a completed publication: a completion date, and where the table has
+     *        a status, not abandoned
      * @param completeStatement the update that completes an incomplete publication, with the completion date and the
      *        identifier as arguments and {@code %s} for the table
      * @param archiveStatement the insert that copies a publication to the archive, with the completion date and the
      *        identifier as arguments and {@code %1$s} for the archive table and {@code %2$s} for the table
      */
-    protected AbstractJdbcEventPublicationRepository(JdbcStore store, String columns, String completeStatement,
-            String archiveStatement) {
+    protected AbstractJdbcEventPublicationRepository(JdbcStore store, String columns, String completedCondition,
+            String completeStatement, String archiveStatement) {
         this.store = store;
         this.operations = store.operations();
         this.settings = store.settings();
         this.columns = columns;
+        this.completedCondition = completedCondition;
         String table = settings.table();
         String completedTable = settings.completedTable();
         this.sqlFindIncomplete = select(table) + " WHERE COMPLETION_DATE IS NULL ORDER BY PUBLICATION_DATE ASC";
+        this.sqlFindIncompleteById = select(table) + " WHERE ID = ? AND COMPLETION_DATE IS NULL";
         this.sqlFindIncompleteBefore = select(table)
                 + " WHERE COMPLETION_DATE IS NULL AND PUBLICATION_DATE < ? ORDER BY PUBLICATION_DATE ASC";
         this.sqlFindByEventAndListener = select(table)
                 + " WHERE SERIALIZED_EVENT = ? AND LISTENER_ID = ? AND COMPLETION_DATE IS NULL ORDER BY PUBLICATION_DATE ASC"
                 + settings.databaseType().limitClause(1);
-        this.sqlFindCompleted = select(completedTable)
-                + " WHERE COMPLETION_DATE IS NOT NULL ORDER BY PUBLICATION_DATE ASC";
+        this.sqlFindCompleted = select(completedTable) + " WHERE " + completedCondition
+                + " ORDER BY PUBLICATION_DATE ASC";
         this.sqlComplete = completeStatement.formatted(table);
         this.sqlArchive = archiveStatement.formatted(settings.archiveTable(), table);
         this.sqlDeleteById = "DELETE FROM " + table + " WHERE ID = ?";
-        this.sqlDeleteCompleted = "DELETE FROM " + completedTable + " WHERE COMPLETION_DATE IS NOT NULL";
-        this.sqlDeleteCompletedBefore = "DELETE FROM " + completedTable + " WHERE COMPLETION_DATE < ?";
+        this.sqlDeleteCompleted = "DELETE FROM " + completedTable + " WHERE " + completedCondition;
+        this.sqlDeleteCompletedBefore = "DELETE FROM " + completedTable + " WHERE COMPLETION_DATE < ? AND "
+                + completedCondition;
     }
 
     @Override
@@ -89,6 +96,11 @@ public abstract class AbstractJdbcEventPublicationRepository implements EventPub
         } else {
             operations.update(sqlComplete, completionDate, id);
         }
+    }
+
+    @Override
+    public Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return operations.query(sqlFindIncompleteById, this::map, id(identifier)).stream().findFirst();
     }
 
     @Override
@@ -120,7 +132,7 @@ public abstract class AbstractJdbcEventPublicationRepository implements EventPub
 
     @Override
     public List<TargetEventPublication> findCompletedPublications(PageCriteria criteria) {
-        return page(settings.completedTable(), "COMPLETION_DATE IS NOT NULL", List.of(), criteria);
+        return page(settings.completedTable(), completedCondition, List.of(), criteria);
     }
 
     @Override

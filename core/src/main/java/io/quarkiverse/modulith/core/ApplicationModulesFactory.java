@@ -5,12 +5,12 @@ import java.util.ServiceLoader;
 
 /**
  * Creates the {@link ApplicationModules} for an application type, like Spring Modulith's
- * {@code ApplicationModulesFactory}. A project replaces how the model of its module tests is built by registering an
- * implementation in {@code META-INF/services/io.quarkiverse.modulith.core.ApplicationModulesFactory}, usually in the
- * test resources: as Spring Modulith's {@code ModuleTestExecution} does, the build of a module test
- * ({@code @ApplicationModuleTest}, or {@code quarkus.modulith.test.module}) gives the {@code @Modulith} type to the
- * {@link #registered(ClassLoader) registered} factory and uses the modules it returns. Other builds always analyze the
- * application themselves.
+ * {@code ApplicationModulesFactory}. A project replaces how its model is built by registering an implementation in
+ * {@code META-INF/services/io.quarkiverse.modulith.core.ApplicationModulesFactory}: as Spring Modulith's runtime
+ * bootstrap and its {@code ModuleTestExecution} do, every build that sees the registration gives the {@code @Modulith}
+ * type to the {@link #registered(ClassLoader) registered} factory and uses the modules it returns. A registration in
+ * the test resources therefore applies to the tests only, one in the main resources to the application as well. An
+ * application without {@code @Modulith} type is always analyzed by the build itself.
  */
 @FunctionalInterface
 public interface ApplicationModulesFactory {

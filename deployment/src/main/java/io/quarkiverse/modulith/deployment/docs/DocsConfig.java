@@ -1,12 +1,14 @@
 package io.quarkiverse.modulith.deployment.docs;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import io.quarkiverse.modulith.core.DependencyDepth;
 import io.quarkiverse.modulith.core.DependencyType;
 import io.quarkiverse.modulith.docs.DiagramStyle;
 import io.quarkiverse.modulith.docs.ElementsWithoutRelationships;
+import io.quarkus.runtime.annotations.ConfigDocMapKey;
 import io.quarkus.runtime.annotations.ConfigPhase;
 import io.quarkus.runtime.annotations.ConfigRoot;
 import io.smallrye.config.ConfigMapping;
@@ -83,6 +85,34 @@ public interface DocsConfig {
          */
         @WithDefault("hidden")
         ElementsWithoutRelationships elementsWithoutRelationships();
+
+        /**
+         * PlantUML skin parameters added to every diagram, Spring Modulith's {@code DiagramOptions.withSkinParam}:
+         * {@code quarkus.modulith.docs.diagram.skin-params.linetype=ortho} writes {@code linetype ortho} into the
+         * {@code skinparam} block.
+         */
+        @ConfigDocMapKey("name")
+        Map<String, String> skinParams();
+
+        /**
+         * The file name pattern of the diagrams, with a {@code %s} placeholder for the module identifier, Spring
+         * Modulith's {@code DiagramOptions.withTargetFileName}. {@code module-%s.puml} when not set. As in Spring
+         * Modulith, the diagram of all modules is then written to the pattern itself, unformatted. A file name, not a
+         * path: it must not contain {@code /} or {@code \}.
+         */
+        Optional<String> targetFileName();
+
+        /**
+         * The identifiers of the modules left out of every diagram, Spring Modulith's
+         * {@code DiagramOptions.withExclusions}. An identifier that names no module fails the build.
+         */
+        Optional<List<String>> exclusions();
+
+        /**
+         * The identifiers of the modules drawn as targets only, without their own outgoing relationships, Spring
+         * Modulith's {@code DiagramOptions.withTargetOnly}. An identifier that names no module fails the build.
+         */
+        Optional<List<String>> targetOnly();
     }
 
     interface Canvas {
@@ -109,5 +139,12 @@ public interface DocsConfig {
          * The base URL of the application's Javadoc. When set, types link to their Javadoc page.
          */
         Optional<String> apiBase();
+
+        /**
+         * The file name pattern of the canvases, with a {@code %s} placeholder for the module identifier, Spring
+         * Modulith's {@code CanvasOptions.withTargetFileName}. {@code module-%s.adoc} when not set. A file name, not
+         * a path: it must not contain {@code /} or {@code \}.
+         */
+        Optional<String> targetFileName();
     }
 }

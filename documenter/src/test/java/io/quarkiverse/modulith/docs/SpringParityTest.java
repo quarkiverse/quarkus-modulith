@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -33,13 +34,16 @@ import io.quarkiverse.modulith.docs.fixtures.shop.ShopApplication;
 import io.quarkiverse.modulith.docs.fixtures.shop.inventory.Stock;
 
 /**
- * Runs Spring Modulith 2.1.2's {@code Documenter} on Spring Modulith's analysis of a fixture, and the Quarkus one on
- * the Quarkus Modulith core's analysis of the same fixture, and compares every file. Documented differences are normalized:
- * Spring Modulith orders relationships and listener methods by hash
- * codes, so relationship lines and listened events are compared sorted, and the canvas row "Spring components" is
- * called "Components".
+ * Runs Spring Modulith 2.2.0's {@code Documenter} on Spring Modulith's analysis of a fixture, and the Quarkus one on
+ * the Quarkus Modulith core's analysis of the same fixture, and compares every file, line by line and in order, the
+ * relationships of the diagrams included. Two documented differences are normalized: Spring Modulith lists the listener
+ * methods of a class in the order of ArchUnit's hash set of methods, which changes between runs, so the listened events
+ * of a canvas are compared sorted, and the canvas row "Spring components" is called "Components".
  */
 class SpringParityTest {
+
+    static final String NAMED_INTERFACES = "namedInterfaces";
+    static final Set<String> UNORDERED = Set.of("dependencies", "types", NAMED_INTERFACES);
 
     static final List<ModuleProperty> PROPERTIES = List.of(
             new ModuleProperty("shop.order.limit", "java.lang.Integer",
@@ -243,18 +247,12 @@ class SpringParityTest {
         }
     }
 
+    /**
+     * Sorts the lines of the canvas row "Events listened to" and renames the row "Spring components". Everything else,
+     * the relationships of the diagrams included, is compared as written.
+     */
     static String normalize(String content) {
         List<String> lines = new ArrayList<>(List.of(content.split("\n", -1)));
-        List<Integer> relationships = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).startsWith("Rel(") || lines.get(i).contains(" --> ")) {
-                relationships.add(i);
-            }
-        }
-        List<String> sorted = relationships.stream().map(lines::get).sorted().toList();
-        for (int i = 0; i < relationships.size(); i++) {
-            lines.set(relationships.get(i), sorted.get(i));
-        }
         int listened = lines.indexOf("|Events listened to");
         if (listened >= 0) {
             int end = listened + 2;
@@ -273,21 +271,24 @@ class SpringParityTest {
     }
 
     /**
-     * Parses JSON with lists turned into sets: Spring Modulith writes dependencies and types in hash order.
+     * Parses JSON for the comparison. Spring Modulith 2.2.0 collects the dependencies of a module, the types of each
+     * dependency and the types of each named interface into hash maps and sets, so those lists are compared without
+     * their order; every other list keeps it.
      */
     static Object json(String text) {
-        Object parsed = JsonPath.parse(text).json();
-        return unordered(parsed);
+        return comparable("", JsonPath.parse(text).json());
     }
 
-    static Object unordered(Object json) {
+    private static Object comparable(String key, Object json) {
         if (json instanceof Map<?, ?> map) {
             Map<Object, Object> result = new LinkedHashMap<>();
-            map.forEach((key, value) -> result.put(key, unordered(value)));
+            map.forEach((name, value) -> result.put(name,
+                    comparable(key.equals(NAMED_INTERFACES) ? NAMED_INTERFACES : String.valueOf(name), value)));
             return result;
         }
         if (json instanceof Collection<?> collection) {
-            return new HashSet<>(collection.stream().map(SpringParityTest::unordered).toList());
+            List<Object> values = collection.stream().map(it -> comparable("", it)).toList();
+            return UNORDERED.contains(key) ? new HashSet<>(values) : values;
         }
         return json;
     }

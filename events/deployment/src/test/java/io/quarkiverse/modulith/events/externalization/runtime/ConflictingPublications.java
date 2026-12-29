@@ -19,4 +19,9 @@ class ConflictingPublications extends ExternalizationPublications {
     public boolean claim(UUID publicationId, Duration staleAfter) {
         throw new IllegalStateException("claim failed", new SQLException("conflict", sqlState));
     }
+
+    @Override
+    public boolean claimStale(UUID publicationId, Duration staleAfter) {
+        throw new IllegalStateException("claim failed", new SQLException("conflict", sqlState));
+    }
 }

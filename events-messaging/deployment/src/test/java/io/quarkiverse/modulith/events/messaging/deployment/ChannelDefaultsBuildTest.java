@@ -13,8 +13,8 @@ import io.quarkiverse.modulith.events.messaging.runtime.ChannelProperties;
 import io.quarkus.test.QuarkusExtensionTest;
 
 /**
- * The connector of {@code shipments} is set at runtime only, so the build applies the Kafka and RabbitMQ defaults to
- * it, while {@code orders} declares the recording connector at build time.
+ * The connector of {@code shipments} is set at runtime only, so the build applies the Kafka, RabbitMQ and Pulsar
+ * defaults to it, while {@code orders} declares the recording connector at build time.
  */
 class ChannelDefaultsBuildTest {
 
@@ -34,7 +34,9 @@ class ChannelDefaultsBuildTest {
         assertThat(config.getValue("mp.messaging.outgoing.shipments.value.serializer", String.class))
                 .isEqualTo("org.apache.kafka.common.serialization.StringSerializer");
         assertThat(config.getValue("mp.messaging.outgoing.shipments.publish-confirms", Boolean.class)).isTrue();
+        assertThat(config.getValue("mp.messaging.outgoing.shipments.schema", String.class)).isEqualTo("STRING");
         assertThat(config.getOptionalValue("mp.messaging.outgoing.orders.acks", String.class)).isEmpty();
+        assertThat(config.getOptionalValue("mp.messaging.outgoing.orders.schema", String.class)).isEmpty();
         assertThat(config.getOptionalValue("mp.messaging.outgoing.orders.publish-confirms", Boolean.class)).isEmpty();
     }
 }

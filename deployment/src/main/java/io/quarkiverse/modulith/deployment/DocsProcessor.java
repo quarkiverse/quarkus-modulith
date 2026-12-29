@@ -19,6 +19,7 @@ import io.quarkiverse.modulith.deployment.docs.DocsOptions;
 import io.quarkiverse.modulith.deployment.docs.DocumentationModelBuildItem;
 import io.quarkiverse.modulith.deployment.docs.DocumentationModelBuilder;
 import io.quarkiverse.modulith.deployment.docs.DocumentationWriter;
+import io.quarkiverse.modulith.deployment.model.ModuleDescriptor;
 import io.quarkiverse.modulith.deployment.model.ModuleModel;
 import io.quarkiverse.modulith.docs.DocumentationModel;
 import io.quarkiverse.modulith.docs.metadata.DocumentationSource;
@@ -81,7 +82,8 @@ class DocsProcessor {
         if (config.clean()) {
             clean(directory);
         }
-        DocumentationWriter.render(model, documentation, DocsOptions.diagram(config.diagram()),
+        DocumentationWriter.render(model, documentation, DocsOptions.diagram(config.diagram(),
+                model.modules().stream().map(ModuleDescriptor::name).toList()),
                 DocsOptions.canvas(config.canvas())).forEach(
                         (name, content) -> files.produce(
                                 new GeneratedFileSystemResourceBuildItem(

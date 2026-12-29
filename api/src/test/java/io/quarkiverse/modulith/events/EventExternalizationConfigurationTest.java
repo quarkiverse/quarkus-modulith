@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.quarkiverse.modulith.events.fixtures.app.audit.AuditLogged;
 import io.quarkiverse.modulith.events.fixtures.app.audit.AuditUntargeted;
@@ -23,8 +24,12 @@ import io.quarkiverse.modulith.events.fixtures.app.billing.DoubleBilled;
 import io.quarkiverse.modulith.events.fixtures.app.billing.InvoiceIssued;
 import io.quarkiverse.modulith.events.fixtures.app.billing.InvoicePaid;
 import io.quarkiverse.modulith.events.fixtures.app.billing.RefundIssued;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.AllAnnotations;
 import io.quarkiverse.modulith.events.fixtures.app.inventory.BlankJMolecules;
 import io.quarkiverse.modulith.events.fixtures.app.inventory.BothAnnotations;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.SpringStockMoved;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.SpringTargetAlias;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.SpringUntargeted;
 import io.quarkiverse.modulith.events.fixtures.app.inventory.StockChanged;
 import io.quarkiverse.modulith.events.fixtures.app.order.KeyOnly;
 import io.quarkiverse.modulith.events.fixtures.app.order.OrderPlaced;
@@ -43,6 +48,8 @@ class EventExternalizationConfigurationTest {
                 Arguments.of(new InvoicePaid("i-1"), true),
                 Arguments.of(new CustomerCreated("Doe"), true),
                 Arguments.of(new StockChanged("s-1"), true),
+                Arguments.of(new SpringStockMoved("s-1"), true),
+                Arguments.of(new SpringUntargeted("s-1"), true),
                 Arguments.of(new RefundIssued(), true),
                 Arguments.of(new InvoiceIssued("i-2"), false),
                 Arguments.of(new Outside("x"), false),
@@ -75,6 +82,10 @@ class EventExternalizationConfigurationTest {
                 Arguments.of(new StockChanged("s-1"), "stock"),
                 Arguments.of(new BothAnnotations("s-1"), "jmolecules-target"),
                 Arguments.of(new BlankJMolecules("s-1"), "inventory.BlankJMolecules"),
+                Arguments.of(new SpringStockMoved("s-1"), "spring-stock::#{#this.sku()}"),
+                Arguments.of(new SpringTargetAlias("s-1"), "spring-alias"),
+                Arguments.of(new SpringUntargeted("s-1"), "inventory.SpringUntargeted"),
+                Arguments.of(new AllAnnotations("s-1"), "jmolecules-target"),
                 Arguments.of(new InvoiceIssued("i-2"), "InvoiceIssued"),
                 Arguments.of(new Outside("x"), Outside.class.getName()));
     }
@@ -320,6 +331,39 @@ class EventExternalizationConfigurationTest {
         assertThat(order).hasToString("orders::o-1");
         assertThat(invoice).hasToString("all::i-1");
         assertThat(other).hasToString("all");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"id\":\"o-1\"}", "#{o-1}", "{event.id}" })
+    void takesAKeyComputedFromTheEventLiterally(String computed) {
+        // arrange
+        EventExternalizationConfiguration configuration = EventExternalizationConfiguration.defaults(APP)
+                .routeKey(OrderPlaced.class, order -> computed)
+                .build();
+
+        // act
+        RoutingTarget target = configuration.determineTarget(new OrderPlaced("o-1"));
+
+        // assert
+        assertThat(target.getKey()).contains(computed);
+        assertThat(target.hasKeyExpression()).isFalse();
+        assertThat(target.hasExpression()).isFalse();
+    }
+
+    @Test
+    void removesTheKeyWhenTheComputedKeyIsNull() {
+        // arrange
+        EventExternalizationConfiguration configuration = EventExternalizationConfiguration.externalizing()
+                .select(event -> true)
+                .routeAll(event -> RoutingTarget.forTarget("all").andKey("declared"))
+                .routeKey(OrderPlaced.class, order -> null)
+                .build();
+
+        // act
+        RoutingTarget target = configuration.determineTarget(new OrderPlaced("o-1"));
+
+        // assert
+        assertThat(target).isEqualTo(RoutingTarget.forTarget("all"));
     }
 
     @Test

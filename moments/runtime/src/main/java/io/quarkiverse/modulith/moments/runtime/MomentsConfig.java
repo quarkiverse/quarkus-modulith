@@ -62,8 +62,10 @@ public interface MomentsConfig {
          * Whether this instance registers the scheduler jobs that publish the events. Every instance with the jobs
          * publishes every event, so with several instances of the application each event arrives once per instance.
          * Set it to {@code false} on all instances but one (for example with the environment variable
-         * {@code QUARKUS_MODULITH_MOMENTS_JOBS_ENABLED=false}), or make the listeners idempotent. The time machine
-         * works either way. Quarkus extra.
+         * {@code QUARKUS_MODULITH_MOMENTS_JOBS_ENABLED=false}), or make the listeners idempotent. Also set it to
+         * {@code false} to run the tasks of {@code Moments.getTasksToBeScheduled()} with a scheduler of your own. Has
+         * no effect with the time machine ({@code quarkus.modulith.moments.enable-time-machine=true}), which never
+         * registers the jobs. Quarkus extra.
          */
         @WithDefault("true")
         boolean enabled();

@@ -72,7 +72,15 @@
         -->
         <argLine>-XX:+EnableDynamicAgentLoading --add-opens=java.base/java.lang.invoke=ALL-UNNAMED</argLine>
         <assertj.version>3.27.7</assertj.version>
-        <archunit.version>1.4.2</archunit.version>
+        <archunit.version>1.5.1</archunit.version>
+        <!--
+            Spring Modulith and the Spring versions it is built against. Test scope only: the parity tests of core,
+            documenter and observability run Spring Modulith on the same fixtures. Nothing here reaches applications.
+        -->
+        <spring-modulith.version>2.2.0</spring-modulith.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-framework.version>7.1.0</spring-framework.version>
+        <spring-data.version>4.2.0</spring-data.version>
         <!-- JobRunr's Quarkus extension. The same release serves both Quarkus lines. -->
         <jobrunr.version>9.0.4</jobrunr.version>
     </properties>

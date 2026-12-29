@@ -41,6 +41,45 @@ class ModelLookupTest {
                         + "' in client! Use module, module::name, module::* or module::**.");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "::", "::::" })
+    void rejectsAllowedDependenciesMadeOfSeparatorsOnly(String declaration) {
+        // arrange
+        ApplicationModules modules = declaring(declaration);
+        ApplicationModule client = modules.getModuleByName("client").orElseThrow();
+
+        // act & assert
+        assertThatThrownBy(() -> client.getAllowedDependencies(modules)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid allowed dependency '" + declaration
+                        + "' in client! Use module, module::name, module::* or module::**.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", " ", " :: ", "::api", " ::api" })
+    void rejectsAllowedDependenciesWithoutAModule(String declaration) {
+        // arrange
+        ApplicationModules modules = declaring(declaration);
+        ApplicationModule client = modules.getModuleByName("client").orElseThrow();
+
+        // act & assert
+        assertThatThrownBy(() -> client.getAllowedDependencies(modules)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid explicit module dependency in client! No module found with name ''.");
+    }
+
+    @Test
+    void reportsAllowedDependenciesMadeOfSeparatorsOnly() {
+        // arrange
+        ApplicationModules modules = declaring("::");
+
+        // act
+        List<Violation> violations = ModuleVerifier.invalidDeclarations(modules);
+
+        // assert
+        assertThat(violations).containsExactly(new Violation(Violation.Kind.INVALID_DECLARATION, "client",
+                "com.acme.client", "::",
+                "Invalid allowed dependency '::' in client! Use module, module::name, module::* or module::**."));
+    }
+
     @Test
     void reportsAllowedDependenciesWithMoreThanTwoSegments() {
         // arrange

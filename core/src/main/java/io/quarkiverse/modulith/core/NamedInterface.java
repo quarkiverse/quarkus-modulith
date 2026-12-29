@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -58,6 +60,42 @@ public final class NamedInterface implements Iterable<JavaType> {
      */
     public static NamedInterface of(String name, Collection<JavaType> types) {
         return new NamedInterface(name, types, List.of());
+    }
+
+    /**
+     * Arranges a named interface in code, for example in
+     * {@link ApplicationModuleDetectionStrategy#detectNamedInterfaces(JavaPackage, ApplicationModuleInformation)}. Like
+     * Spring Modulith's {@code NamedInterface.of(String, Classes, Predicate)}.
+     *
+     * @param name the name of the interface, not blank
+     * @param types the candidate types
+     * @param filter selects the types the interface exposes
+     * @return an interface with the given name and the given types the filter accepts
+     * @throws IllegalArgumentException if the name is blank
+     */
+    public static NamedInterface of(String name, Collection<JavaType> types, Predicate<? super JavaType> filter) {
+        Objects.requireNonNull(name, "Name must not be null!");
+        Objects.requireNonNull(types, "Types must not be null!");
+        Objects.requireNonNull(filter, "Filter must not be null!");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("Name must not be empty!");
+        }
+        return new NamedInterface(name, types.stream().filter(filter).toList(), List.of());
+    }
+
+    /**
+     * Like Spring Modulith's {@code NamedInterface.of(String, JavaPackage, Predicate)}.
+     *
+     * @param name the name of the interface, not blank
+     * @param javaPackage the package to take the types from, its sub-packages included unless it is a
+     *        {@link JavaPackage#toSingle() single} package
+     * @param filter selects the types the interface exposes
+     * @return an interface with the given name and the types of the package the filter accepts
+     * @throws IllegalArgumentException if the name is blank
+     */
+    public static NamedInterface of(String name, JavaPackage javaPackage, Predicate<? super JavaType> filter) {
+        Objects.requireNonNull(javaPackage, "JavaPackage must not be null!");
+        return of(name, javaPackage.getTypes(), filter);
     }
 
     static NamedInterface of(String name, Collection<JavaType> types, List<String> packages) {

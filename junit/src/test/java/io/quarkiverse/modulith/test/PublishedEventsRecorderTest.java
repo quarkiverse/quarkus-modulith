@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
@@ -17,8 +19,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.quarkiverse.modulith.moments.DayHasPassed;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
+import io.quarkus.runtime.StartupEvent;
 
 class PublishedEventsRecorderTest {
 
@@ -49,6 +53,49 @@ class PublishedEventsRecorderTest {
 
         // assert
         assertThat(recorder.all().ofType(Object.class)).containsExactly(created);
+    }
+
+    @Test
+    void recordsTheEventsOfMomentsOutsideTheBasePackage() {
+        // arrange
+        PublishedEventsRecorder recorder = new PublishedEventsRecorder("com.acme", false);
+        DayHasPassed day = DayHasPassed.of(LocalDate.of(2026, 12, 29));
+
+        // act
+        recorder.onEvent(day);
+        recorder.onEvent(created);
+
+        // assert
+        assertThat(recorder.all().ofType(Object.class)).containsExactly(day);
+    }
+
+    @Test
+    void recordsTheEventsOfTheConfiguredPackagesOnceTheApplicationStarted() {
+        // arrange
+        PublishedEventsRecorder recorder = new PublishedEventsRecorder("com.acme", false,
+                List.of(" io.quarkiverse.modulith.test ", "", "java.util"));
+        SampleDeleted beforeStart = new SampleDeleted("d-0");
+        StartupEvent start = new StartupEvent();
+
+        // act
+        recorder.onEvent(beforeStart);
+        recorder.onStart(start);
+        recorder.onEvent(created);
+        recorder.onAsyncEvent(List.of());
+        recorder.onEvent("outside");
+
+        // assert
+        assertThat(recorder.all().ofType(Object.class)).containsExactly(created, List.of());
+    }
+
+    @Test
+    void aPackagePrefixOnlyMatchesWholePackageNames() {
+        // act
+        List<String> prefixes = PublishedEventsRecorder.prefixes(List.of("io.quarkiverse.modulith.te",
+                "io.quarkiverse.modulith.moments", " io.quarkiverse.modulith.te. ", " ", "."));
+
+        // assert
+        assertThat(prefixes).containsExactly("io.quarkiverse.modulith.moments.", "io.quarkiverse.modulith.te.");
     }
 
     @Test

@@ -23,6 +23,10 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson-deployment</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.jobrunr</groupId>
             <artifactId>quarkus-jobrunr-deployment</artifactId>
         </dependency>

@@ -3,9 +3,12 @@ package io.quarkiverse.modulith.events.core;
 /**
  * Turns events into the form an event publication repository stores, and back.
  * <p>
- * The default implementation writes JSON with the application's Jackson mapper. Declare a CDI bean of this type to
- * replace it. The serialized form is an {@link Object} so that stores with a native document type can keep it as is,
- * like Spring Modulith's {@code EventSerializer}. The JSON implementation returns a {@link String}.
+ * The default implementation writes JSON with the application's Jackson mapper, or with its JSON-B {@code Jsonb} when
+ * the application has no Jackson or {@code quarkus.modulith.events.serializer=jsonb} says so. Declare a CDI bean of
+ * this type to replace it.
+ * <p>
+ * The serialized form is an {@link Object}, like in Spring Modulith's {@code EventSerializer}, so that stores with a
+ * native document type can keep it as is. The JSON implementations return a {@link String}.
  */
 public interface EventSerializer {
 

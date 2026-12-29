@@ -25,7 +25,6 @@ import io.quarkiverse.modulith.deployment.docs.Diagrams;
 import io.quarkiverse.modulith.deployment.model.ArchiveClassFiles;
 import io.quarkiverse.modulith.deployment.model.ModuleModel;
 import io.quarkiverse.modulith.deployment.model.ModuleModelBuilder;
-import io.quarkiverse.modulith.deployment.moduletest.ModuleTestConfig;
 import io.quarkiverse.modulith.runtime.ModulithBuildTimeConfig;
 import io.quarkiverse.modulith.runtime.ModulithBuildTimeConfig.Verification.Mode;
 import io.quarkus.deployment.ApplicationArchive;
@@ -34,10 +33,8 @@ import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.ApplicationArchivesBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.GeneratedResourceBuildItem;
-import io.quarkus.deployment.builditem.LaunchModeBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.NativeImageResourceBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
-import io.quarkus.runtime.LaunchMode;
 
 /**
  * Builds and verifies the application module model with the analysis of {@code quarkus-modulith-core}. The model is
@@ -55,8 +52,7 @@ class ModelProcessor {
     }
 
     @BuildStep
-    ModuleModelBuildItem moduleModel(ApplicationArchivesBuildItem archives, ModulithBuildTimeConfig config,
-            ModuleTestConfig moduleTest, LaunchModeBuildItem launchMode) {
+    ModuleModelBuildItem moduleModel(ApplicationArchivesBuildItem archives, ModulithBuildTimeConfig config) {
         List<ApplicationArchive> applicationArchives = new ArrayList<>();
         applicationArchives.add(archives.getRootArchive());
         applicationArchives.addAll(archives.getArchives());
@@ -83,12 +79,10 @@ class ModelProcessor {
                 .testClasses(files::isTestClass)
                 .classLoader(classLoader)
                 .settings(settings -> configure(settings, config));
-        if (launchMode.getLaunchMode() == LaunchMode.TEST && moduleTest.module().isPresent()) {
-            Optional<ModelData> registered = registeredFactoryModel(builder.modulithType(), classLoader);
-            if (registered.isPresent()) {
-                LOG.debug("Using the ApplicationModulesFactory registered on the class path for the module test");
-                return verify(registered.get(), config);
-            }
+        Optional<ModelData> registered = registeredFactoryModel(builder.modulithType(), classLoader);
+        if (registered.isPresent()) {
+            LOG.debug("Using the ApplicationModulesFactory registered on the class path");
+            return verify(registered.get(), config);
         }
         AnalysisResult result = builder.analyze();
         result.warnings().forEach(LOG::warn);
@@ -96,8 +90,10 @@ class ModelProcessor {
     }
 
     /**
-     * A module test builds the model with the {@link ApplicationModulesFactory} the class path registers, like Spring
-     * Modulith's {@code ModuleTestExecution}, when the application has a {@code @Modulith} type to give it.
+     * The model is built with the {@link ApplicationModulesFactory} the class path registers, like Spring Modulith's
+     * runtime bootstrap and its {@code ModuleTestExecution} do, when the application has a {@code @Modulith} type to
+     * give it. The factory then decides what the model is made of, so the settings of the build's own analysis (base
+     * package, detection strategy, shared modules and so on) do not apply.
      *
      * @return the model data of the registered factory, empty without factory or {@code @Modulith} type
      */
@@ -144,6 +140,11 @@ class ModelProcessor {
      */
     static ModuleModelBuildItem verify(ModelData data, ModulithBuildTimeConfig config) {
         ApplicationModules unverified = new ApplicationModules(data);
+        if (unverified.stream().findAny().isEmpty()) {
+            // Spring Modulith logs the first sentence when it bootstraps the runtime model
+            LOG.warnf("No application modules detected! By default the modules are the direct sub-packages of the base"
+                    + " package, which is %s.", unverified.getBasePackage());
+        }
         String mermaid = Diagrams.mermaid(new ModuleModel(unverified, false));
         Mode mode = config.verification().mode();
         if (mode == Mode.DISABLED) {

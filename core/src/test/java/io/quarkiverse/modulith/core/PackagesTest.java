@@ -1,21 +1,26 @@
 package io.quarkiverse.modulith.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.quarkiverse.modulith.core.data.AnnotationData;
 import io.quarkiverse.modulith.core.data.AttributeData;
 import io.quarkiverse.modulith.core.data.TypeData;
+import io.quarkiverse.modulith.core.fixtures.meta.Tag;
 import io.quarkiverse.modulith.core.fixtures.shop.ShopApplication;
 
 class PackagesTest {
@@ -26,6 +31,7 @@ class PackagesTest {
     static final JavaPackage A = JavaPackage.of(TYPES, "a");
     static final String APPLICATION_MODULE = "io.quarkiverse.modulith.ApplicationModule";
     static final String JMOLECULES_MODULE = "org.jmolecules.ddd.annotation.Module";
+    static final String META = "io.quarkiverse.modulith.core.fixtures.meta";
 
     static JavaPackage declaring(String annotation, AttributeData... attributes) {
         return JavaPackage.of(List.of(Types.packageInfo("m", new AnnotationData(annotation, List.of(attributes)))), "m");
@@ -239,6 +245,160 @@ class PackagesTest {
         // assert
         assertThat(annotation.map(io.quarkiverse.modulith.ApplicationModule::displayName)).hasValue("Shared kernel");
         assertThat(pkg.getAnnotation(Deprecated.class)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "direct,direct", "composed,composed" })
+    void packagesFindTheirAnnotationsAlsoAsMetaAnnotations(String module, String value) {
+        // arrange
+        JavaPackage pkg = ApplicationModules.of(META, ClassLocations.TESTS).getModuleByName(module).orElseThrow()
+                .getJavaPackage();
+
+        // act
+        Optional<Tag> annotation = pkg.findAnnotation(Tag.class);
+
+        // assert
+        assertThat(annotation.map(Tag::value)).hasValue(value);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "direct,java.lang.Deprecated", "faint," + META + ".Faint", "composed,java.lang.annotation.Documented" })
+    void packagesFindNoAnnotationTheyDoNotDeclareOrRetain(String module, Class<? extends Annotation> annotation) {
+        // arrange
+        JavaPackage pkg = ApplicationModules.of(META, ClassLocations.TESTS).getModuleByName(module).orElseThrow()
+                .getJavaPackage();
+
+        // act
+        Optional<? extends Annotation> found = pkg.findAnnotation(annotation);
+
+        // assert
+        assertThat(found).isEmpty();
+    }
+
+    @Test
+    void packagesRejectAnAnnotationDeclaredTwice() {
+        // arrange
+        JavaType marker = JavaType.of(new TypeData("q.Marker", Modifier.PUBLIC, List.of(), List.of(),
+                List.of("io.quarkiverse.modulith.PackageInfo", "java.lang.Deprecated"), List.of(), List.of(), List.of(),
+                List.of(), List.of()));
+        JavaPackage pkg = JavaPackage.of(List.of(Types.packageInfo("q", new AnnotationData("java.lang.Deprecated",
+                List.of())), marker, Types.publicType("q.Other")), "q");
+
+        // act & assert
+        assertThatThrownBy(() -> pkg.findAnnotation(Deprecated.class)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Expected maximum of one type in package q to be annotated with j.l.Deprecated, but got"
+                        + " [q.Marker, q.package-info]!");
+    }
+
+    @Test
+    void packagesRejectAMissingAnnotationType() {
+        // act & assert
+        assertThatNullPointerException().isThrownBy(() -> A.findAnnotation(null))
+                .withMessage("Annotation type must not be null!");
+    }
+
+    @Test
+    void namedInterfacesTakeTheGivenTypesAFilterAccepts() {
+        // act
+        NamedInterface api = NamedInterface.of("api", TYPES, it -> it.getSimpleName().equals("B"));
+
+        // assert
+        assertThat(api.getName()).isEqualTo("api");
+        assertThat(api).extracting(JavaType::getName).containsExactly("a.b.B");
+        assertThat(api.contains("a.A")).isFalse();
+        assertThat(api.getPackages()).isEmpty();
+        assertThat(api.isNamed()).isTrue();
+    }
+
+    @Test
+    void namedInterfacesTakeTheTypesOfAPackageAFilterAccepts() {
+        // act
+        NamedInterface spi = NamedInterface.of("spi", A, it -> it.isPublic() && it.getPackageName().startsWith("a.b"));
+
+        // assert
+        assertThat(spi).extracting(JavaType::getName).containsExactly("a.b.B", "a.b.c.C");
+        assertThat(NamedInterface.of("own", A.toSingle(), JavaType::isPublic)).extracting(JavaType::getName)
+                .containsExactly("a.A");
+        assertThat(NamedInterface.of("none", A, it -> false)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", " " })
+    void namedInterfacesRejectBlankNames(String name) {
+        // act & assert
+        assertThatThrownBy(() -> NamedInterface.of(name, TYPES, it -> true)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Name must not be empty!");
+    }
+
+    @Test
+    void namedInterfacesRejectMissingArguments() {
+        // act & assert
+        assertThatNullPointerException().isThrownBy(() -> NamedInterface.of(null, TYPES, it -> true))
+                .withMessage("Name must not be null!");
+        assertThatNullPointerException().isThrownBy(() -> NamedInterface.of("api", (List<JavaType>) null, it -> true))
+                .withMessage("Types must not be null!");
+        assertThatNullPointerException().isThrownBy(() -> NamedInterface.of("api", TYPES, (Predicate<JavaType>) null))
+                .withMessage("Filter must not be null!");
+        assertThatNullPointerException().isThrownBy(() -> NamedInterface.of("api", (JavaPackage) null, it -> true))
+                .withMessage("JavaPackage must not be null!");
+    }
+
+    @Test
+    void namedInterfacesAddTheGivenOnes() {
+        // arrange
+        NamedInterface api = NamedInterface.of("api", A, it -> it.getSimpleName().equals("B"));
+        NamedInterface spi = NamedInterface.of("spi", A, it -> it.getSimpleName().equals("C"));
+        NamedInterface more = NamedInterface.of("api", A, it -> it.getSimpleName().equals("D"));
+        NamedInterfaces unnamed = NamedInterfaces.of(List.of(NamedInterface.unnamed(A)));
+
+        // act
+        NamedInterfaces interfaces = unnamed.and(api, spi, more);
+
+        // assert
+        assertThat(interfaces).extracting(NamedInterface::getName).containsExactly(NamedInterface.UNNAMED_NAME, "api",
+                "spi");
+        assertThat(interfaces.getByName("api").orElseThrow()).extracting(JavaType::getName).containsExactly("a.b.B",
+                "a.d.D");
+        assertThat(unnamed.and()).isEqualTo(unnamed);
+        assertThat(unnamed).extracting(NamedInterface::getName).containsExactly(NamedInterface.UNNAMED_NAME);
+    }
+
+    @Test
+    void namedInterfaceCollectionsAreEqualByTheirInterfaces() {
+        // arrange
+        NamedInterface api = NamedInterface.of("api", List.of(Types.publicType("a.A")));
+        NamedInterface spi = NamedInterface.of("spi", List.of(Types.publicType("a.B")));
+
+        // act
+        NamedInterfaces interfaces = NamedInterfaces.of(List.of(api, spi));
+
+        // assert
+        assertThat(interfaces).isEqualTo(NamedInterfaces.of(List.of(spi, api)))
+                .hasSameHashCodeAs(NamedInterfaces.of(List.of(spi, api)))
+                .isNotEqualTo(NamedInterfaces.of(List.of(api)))
+                .isNotEqualTo(NamedInterfaces.of(List.of(api, NamedInterface.of("spi", List.of()))))
+                .isNotEqualTo(List.of(api, spi));
+        assertThat(NamedInterfaces.NONE).isEqualTo(NamedInterfaces.of(List.of())).isNotEqualTo(interfaces);
+    }
+
+    @Test
+    void detectsPackagesAnnotatedWithTheJMoleculesModuleAsExplicitlyAnnotated() {
+        // arrange
+        List<JavaType> types = List.of(Types.publicType("r.plain.Plain"), Types.publicType("r.sales.Order"),
+                Types.packageInfo("r.sales", new AnnotationData(JMOLECULES_MODULE, List.of(new AttributeData("id",
+                        List.of("selling")), new AttributeData("name", List.of("Sales Department"))))),
+                Types.publicType("r.stock.Stock"), Types.packageInfo("r.stock", new AnnotationData(APPLICATION_MODULE,
+                        List.of())));
+
+        // act
+        List<ApplicationModuleSource> sources = ApplicationModuleSource.from(JavaPackage.of(types, "r"),
+                ApplicationModuleDetectionStrategy.explicitlyAnnotated(), false).toList();
+
+        // assert
+        assertThat(sources).extracting(it -> it.getIdentifier().toString()).containsExactly("selling", "stock");
+        assertThat(sources).extracting(it -> it.getModuleBasePackage().getName()).containsExactly("r.sales", "r.stock");
+        assertThat(ApplicationModuleInformation.of(sources.get(0).getModuleBasePackage()).getDisplayName())
+                .hasValue("Sales Department");
     }
 
     @Test

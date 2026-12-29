@@ -18,6 +18,11 @@
             <artifactId>quarkus-modulith-events</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The job request carries Jackson annotations and JobRunr gets a Jackson 3 mapper, whatever serializes the events -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.jobrunr</groupId>
             <artifactId>quarkus-jobrunr</artifactId>

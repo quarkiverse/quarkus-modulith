@@ -52,7 +52,7 @@ public class MetricsOnlyTest {
                 meters.get("modulith.event.publications").tags("status", "published").gauge().value()).isEqualTo(1));
         assertThat(meters.find("modulith.event.publications").gauges())
                 .extracting(it -> it.getId().getTag("status"))
-                .containsExactlyInAnyOrder("published", "processing", "failed", "resubmitted");
+                .containsExactlyInAnyOrder("published", "processing", "failed", "resubmitted", "abandoned");
     }
 
     /**

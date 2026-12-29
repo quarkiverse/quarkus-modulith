@@ -1,8 +1,11 @@
 package io.quarkiverse.modulith.core;
 
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The kind of a reference from one module to another, like Spring Modulith's {@code DependencyType}.
@@ -28,6 +31,29 @@ public enum DependencyType {
      * Any other reference.
      */
     DEFAULT;
+
+    /**
+     * Like Spring Modulith's {@code DependencyType.allBut(Collection)}. The older {@link #allBut(DependencyType...)}
+     * returns a {@link Set} instead.
+     *
+     * @param types the types to leave out
+     * @return every type except the given ones, in declaration order
+     */
+    public static Stream<DependencyType> allBut(Collection<DependencyType> types) {
+        Objects.requireNonNull(types, "Types must not be null!");
+        return Stream.of(values()).filter(it -> !types.contains(it));
+    }
+
+    /**
+     * Like Spring Modulith's {@code DependencyType.allBut(Stream)}.
+     *
+     * @param types the types to leave out
+     * @return every type except the given ones, in declaration order
+     */
+    public static Stream<DependencyType> allBut(Stream<DependencyType> types) {
+        Objects.requireNonNull(types, "Types must not be null!");
+        return allBut(types.toList());
+    }
 
     /**
      * @return every type except the given ones

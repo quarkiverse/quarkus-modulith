@@ -243,4 +243,33 @@ class RuntimeModelTest {
         // assert
         assertThat(json).contains("\"allowedDependencies\" : [ \"ghost\", \"store::nope\", \"store\" ]");
     }
+
+    @Test
+    void listsTheAllowedDependenciesOfAModuleForEveryWriterOfTheFormat() {
+        // arrange
+        ApplicationModules rules = ApplicationModules.of(RulesApplication.class, ClassLocations.TESTS);
+        ApplicationModule wild = rules.getModuleByName("wild").orElseThrow();
+        ApplicationModule store = rules.getModuleByName("store").orElseThrow();
+
+        // act
+        Optional<List<String>> restricted = ApplicationModulesExporter.allowedDependencies(rules, wild);
+        Optional<List<String>> unrestricted = ApplicationModulesExporter.allowedDependencies(rules, store);
+
+        // assert
+        assertThat(restricted).hasValue(List.of("store :: api", "store :: spi"));
+        assertThat(unrestricted).isEmpty();
+    }
+
+    @Test
+    void rejectsMissingArgumentsForTheAllowedDependencies() {
+        // arrange
+        ApplicationModules rules = ApplicationModules.of(RulesApplication.class, ClassLocations.TESTS);
+        ApplicationModule store = rules.getModuleByName("store").orElseThrow();
+
+        // act & assert
+        assertThatThrownBy(() -> ApplicationModulesExporter.allowedDependencies(null, store))
+                .isInstanceOf(NullPointerException.class).hasMessage("ApplicationModules must not be null!");
+        assertThatThrownBy(() -> ApplicationModulesExporter.allowedDependencies(rules, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("ApplicationModule must not be null!");
+    }
 }

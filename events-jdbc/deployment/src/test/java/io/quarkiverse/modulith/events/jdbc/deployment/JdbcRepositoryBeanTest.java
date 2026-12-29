@@ -28,7 +28,8 @@ public class JdbcRepositoryBeanTest {
             .overrideConfigKey("quarkus.datasource.db-kind", "h2")
             .overrideConfigKey("quarkus.datasource.jdbc.url", "jdbc:h2:mem:bean;DB_CLOSE_DELAY=-1")
             .overrideConfigKey("quarkus.modulith.events.jdbc.schema-initialization.enabled", "true")
-            .overrideConfigKey("quarkus.modulith.events.completion-mode", "delete");
+            .overrideConfigKey("quarkus.modulith.events.completion-mode", "delete")
+            .overrideRuntimeConfigKey("quarkus.modulith.events.serialization.additional-types", Shipped.class.getName());
 
     @Inject
     EventPublicationRepository repository;

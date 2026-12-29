@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.objectweb.asm.Opcodes;
 
 import io.quarkiverse.modulith.core.data.AnnotationData;
+import io.quarkiverse.modulith.core.fixtures.scan.Catching;
 import io.quarkiverse.modulith.core.fixtures.scan.Scanned;
 import io.quarkiverse.modulith.core.fixtures.scan.Target;
 
@@ -17,6 +18,7 @@ class ClassFileScannerTest {
 
     static final String S = Scanned.class.getName();
     static final String T = Target.class.getName();
+    static final String C = Catching.class.getName();
 
     static ScannedClass scan(Class<?> type) {
         return scan(type.getName());
@@ -73,6 +75,20 @@ class ClassFileScannerTest {
                 origin + "calls method <" + T + ".run()> in (Scanned.java:32)");
         assertThat(scan(Scanned.class).calls()).extracting(ScannedCall::originMethod).contains("references")
                 .doesNotContain("lambda$references$0");
+    }
+
+    @Test
+    void recordsCaughtTypesAtTheLineTheirTryBlockStartsOnLikeArchUnit() {
+        // act
+        List<String> descriptions = descriptions(Catching.class);
+
+        // assert
+        String guarded = "Method <" + C + ".guarded(java.util.concurrent.Callable)> catches type <" + T;
+        String deferred = "Method <" + C + ".deferred(java.util.concurrent.Callable)> catches type <" + T;
+        assertThat(descriptions).filteredOn(it -> it.contains(" catches type ")).containsExactly(
+                guarded + "$Failure> in (Catching.java:12)",
+                guarded + "$Refusal> in (Catching.java:12)",
+                deferred + "$Failure> in (Catching.java:25)");
     }
 
     @Test

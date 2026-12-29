@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class EventPublicationTest {
@@ -48,6 +49,27 @@ class EventPublicationTest {
     static List<Object[]> lastPublications() {
         return List.of(new Object[] { Optional.empty(), Instant.EPOCH },
                 new Object[] { Optional.of(Instant.EPOCH.plusSeconds(9)), Instant.EPOCH.plusSeconds(9) });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "PUBLISHED, false", "PROCESSING, false", "COMPLETED, true", "FAILED, false", "RESUBMITTED, false",
+            "ABANDONED, true" })
+    void onlyCompletedAndAbandonedAreTerminal(EventPublication.Status status, boolean expected) {
+        // act
+        boolean terminal = status.isTerminal();
+
+        // assert
+        assertThat(terminal).isEqualTo(expected);
+    }
+
+    @Test
+    void keepsTheOrderOfTheStatusesOfEarlierVersions() {
+        // act
+        EventPublication.Status[] statuses = EventPublication.Status.values();
+
+        // assert
+        assertThat(statuses).extracting(Enum::name).containsExactly("PUBLISHED", "PROCESSING", "COMPLETED", "FAILED",
+                "RESUBMITTED", "ABANDONED");
     }
 
     @Test

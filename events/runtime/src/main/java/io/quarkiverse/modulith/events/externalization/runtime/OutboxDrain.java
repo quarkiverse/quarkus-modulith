@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.event.Observes;
@@ -21,11 +22,13 @@ import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
 
-import io.quarkiverse.modulith.events.config.EventsConfig;
+import io.quarkiverse.modulith.events.EventPublication.Status;
 import io.quarkiverse.modulith.events.core.EventPublicationRepository;
+import io.quarkiverse.modulith.events.core.EventTypes;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
 import io.quarkiverse.modulith.events.externalization.EventExternalizer;
+import io.quarkiverse.modulith.events.registry.AbandonPolicies;
 import io.quarkiverse.modulith.events.spi.ListenerExecutor;
 import io.quarkiverse.modulith.events.spi.SerializationFailures;
 import io.quarkus.runtime.ShutdownEvent;
@@ -43,9 +46,11 @@ import io.smallrye.mutiny.subscription.Cancellable;
  * so only one instance sends it.
  * <p>
  * A publication whose event cannot be read (its type is gone, its JSON does not match) is marked failed with one more
- * attempt and skipped, so it never blocks the outbox. Publications at
- * {@code quarkus.modulith.events.resubmission.abandon-after-attempts} are skipped as well, with a warning, and are
- * listed by {@code AbandonedEventPublications}.
+ * attempt and skipped, so it never blocks the outbox. Publications an {@code AbandonPolicy} bean or
+ * {@code quarkus.modulith.events.resubmission.abandon-after-attempts} gives up on are marked {@code ABANDONED} with a
+ * conditional update and skipped as well, once no instance is sending them. A store that does not record the status
+ * leaves them {@code FAILED}: they are skipped with one warning and listed by {@code AbandonedEventPublications} all
+ * the same.
  */
 @Singleton
 public class OutboxDrain {
@@ -62,7 +67,7 @@ public class OutboxDrain {
     ExternalizationRuntimeConfig config;
 
     @Inject
-    EventsConfig eventsConfig;
+    AbandonPolicies abandonPolicies;
 
     @Inject
     ListenerExecutor executor;
@@ -189,16 +194,11 @@ public class OutboxDrain {
      */
     boolean process(TargetEventPublication publication, Duration staleAfter) {
         UUID id = publication.getIdentifier();
-        if (isAbandoned(publication)) {
-            if (reportedAbandoned.add(id)) {
-                LOG.warnf("Skipping outbox publication %s of type %s: it failed %d time(s), the abandon-after-attempts"
-                        + " limit. Resubmit or delete it through AbandonedEventPublications", id,
-                        publication.getEventType(), publication.getCompletionAttempts());
-            }
-            return true;
+        if (abandonPolicies.shouldAbandon(publication)) {
+            return abandon(publication, staleAfter);
         }
         Optional<Object> event = read(publication);
-        if (!claim(id, staleAfter)) {
+        if (!claimed(id, () -> publications.claim(id, staleAfter))) {
             return false;
         }
         if (event.isEmpty()) {
@@ -210,12 +210,106 @@ public class OutboxDrain {
     }
 
     /**
+     * Records that the policies gave up on the publication, guarded by the status it was read with, so that a
+     * publication another instance sent, claimed or abandoned in the meantime is left alone. A claimed or processing
+     * publication is only abandoned once stale: it is taken over first, like one to send. While its sender is at it,
+     * the run stops there, as at any publication another instance is sending, so that later events do not overtake it
+     * if that send succeeds.
+     *
+     * @return whether the run goes on with the next publication
+     */
+    private boolean abandon(TargetEventPublication publication, Duration staleAfter) {
+        UUID id = publication.getIdentifier();
+        if (!EventPublicationRepository.STALEABLE.contains(publication.getStatus())) {
+            return abandonSettled(publication);
+        }
+        if (!claimed(id, () -> publications.claimStale(id, staleAfter))) {
+            LOG.debugf("Outbox publication %s is given up on but still being sent", id);
+            return false;
+        }
+        abandonTakenOver(publication);
+        return true;
+    }
+
+    /**
+     * A publication that could not be marked is read again. Gone from the pending ones, another instance abandoned or
+     * sent it. Claimed or processing, another instance is sending it and the run stops there. Still settled, the
+     * store did not record the status: it is skipped, with one warning.
+     *
+     * @return whether the run goes on with the next publication
+     */
+    private boolean abandonSettled(TargetEventPublication publication) {
+        UUID id = publication.getIdentifier();
+        boolean conflicted = false;
+        try {
+            if (publications.markAbandoned(id, publication.getStatus())) {
+                logAbandoned(publication);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            if (!SerializationFailures.isSerializationFailure(e)) {
+                reportUnmarked(publication, e);
+                return true;
+            }
+            conflicted = true;
+        }
+        if (reportedAbandoned.contains(id)) {
+            return true;
+        }
+        Optional<Status> current = publications.pendingStatus(id);
+        if (current.filter(EventPublicationRepository.STALEABLE::contains).isPresent()) {
+            LOG.debugf("Outbox publication %s is given up on but another instance is sending it", id);
+            return false;
+        }
+        if (current.isEmpty() || conflicted) {
+            LOG.debugf("Outbox publication %s was changed by another instance", id);
+        } else {
+            reportUnmarked(publication, null);
+        }
+        return true;
+    }
+
+    /**
+     * A publication this run took over is left failed when it cannot be marked abandoned, so that it does not look
+     * claimed.
+     */
+    private void abandonTakenOver(TargetEventPublication publication) {
+        UUID id = publication.getIdentifier();
+        RuntimeException failure = null;
+        try {
+            if (publications.markAbandoned(id, Status.RESUBMITTED)) {
+                logAbandoned(publication);
+                return;
+            }
+        } catch (RuntimeException e) {
+            failure = e;
+        }
+        reportUnmarked(publication, failure);
+        publications.markFailed(id);
+    }
+
+    private void reportUnmarked(TargetEventPublication publication, RuntimeException failure) {
+        if (reportedAbandoned.add(publication.getIdentifier())) {
+            LOG.warnf(failure, "Skipping outbox publication %s of type %s after %d attempt(s): an abandon policy or the"
+                    + " abandon-after-attempts limit gave up on it, and it could not be marked abandoned. Delete it"
+                    + " through AbandonedEventPublications", publication.getIdentifier(),
+                    EventTypes.printable(publication.getEventType()),
+                    publication.getCompletionAttempts());
+        }
+    }
+
+    private static void logAbandoned(TargetEventPublication publication) {
+        LOG.warnf("Abandoned outbox publication %s of type %s after %d attempt(s)", publication.getIdentifier(),
+                EventTypes.printable(publication.getEventType()), publication.getCompletionAttempts());
+    }
+
+    /**
      * A serialization failure (SQLState {@code 40001}) means another instance claimed the publication concurrently.
      * Caught here, around the claim's own transaction, so that a failure reported at commit counts too.
      */
-    private boolean claim(UUID id, Duration staleAfter) {
+    private static boolean claimed(UUID id, BooleanSupplier claim) {
         try {
-            return publications.claim(id, staleAfter);
+            return claim.getAsBoolean();
         } catch (RuntimeException e) {
             if (SerializationFailures.isSerializationFailure(e)) {
                 LOG.debugf("Outbox publication %s was claimed concurrently", id);
@@ -229,14 +323,9 @@ public class OutboxDrain {
         try {
             return Optional.ofNullable(publication.getEvent());
         } catch (RuntimeException e) {
-            logFailure(publication.getIdentifier(), publication.getEventType(), e);
+            logFailure(publication.getIdentifier(), EventTypes.printable(publication.getEventType()), e);
             return Optional.empty();
         }
-    }
-
-    private boolean isAbandoned(TargetEventPublication publication) {
-        return eventsConfig.resubmission().abandonAfterAttempts().stream()
-                .anyMatch(limit -> publication.getCompletionAttempts() >= limit);
     }
 
     /**

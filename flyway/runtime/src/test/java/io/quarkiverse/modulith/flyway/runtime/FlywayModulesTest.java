@@ -14,21 +14,25 @@ class FlywayModulesTest {
     void keepsTheModuleList() {
         // arrange
         List<String> identifiers = new ArrayList<>(List.of("shipping", "billing"));
+        List<String> all = new ArrayList<>(List.of("shipping", "billing", "legacy"));
 
         // act
-        FlywayModules modules = new FlywayModules(identifiers);
+        FlywayModules modules = new FlywayModules(identifiers, all);
         identifiers.add("audit");
+        all.add("audit");
 
         // assert
         assertThat(modules.identifiers()).containsExactly("shipping", "billing");
+        assertThat(modules.all()).containsExactly("shipping", "billing", "legacy");
     }
 
     @Test
     void cannotBeModified() {
         // arrange
-        FlywayModules modules = new FlywayModules(List.of("shipping"));
+        FlywayModules modules = new FlywayModules(List.of("shipping"), List.of("shipping"));
 
         // act & assert
         assertThatThrownBy(() -> modules.identifiers().add("audit")).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> modules.all().add("audit")).isInstanceOf(UnsupportedOperationException.class);
     }
 }

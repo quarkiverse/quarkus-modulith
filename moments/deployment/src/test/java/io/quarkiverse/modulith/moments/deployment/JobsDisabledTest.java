@@ -2,8 +2,6 @@ package io.quarkiverse.modulith.moments.deployment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.logging.LogRecord;
 
 import jakarta.inject.Inject;
@@ -11,11 +9,8 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import io.quarkiverse.modulith.moments.HourHasPassed;
 import io.quarkiverse.modulith.moments.deployment.fixtures.Jobs;
-import io.quarkiverse.modulith.moments.deployment.fixtures.RecordedMoments;
-import io.quarkiverse.modulith.moments.deployment.fixtures.TestClock;
-import io.quarkiverse.modulith.moments.support.TimeMachine;
+import io.quarkiverse.modulith.moments.support.Moments;
 import io.quarkus.scheduler.Scheduler;
 import io.quarkus.test.QuarkusExtensionTest;
 
@@ -23,10 +18,9 @@ class JobsDisabledTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
-            .withApplicationRoot(jar -> jar.addClasses(RecordedMoments.class, TestClock.class, Jobs.class))
+            .withApplicationRoot(jar -> jar.addClasses(Jobs.class))
             .overrideConfigKey("quarkus.modulith.docs.enabled", "false")
             .overrideConfigKey("quarkus.http.test-port", "0")
-            .overrideConfigKey("quarkus.modulith.moments.enable-time-machine", "true")
             .overrideConfigKey("quarkus.modulith.moments.jobs.enabled", "false")
             .setLogRecordPredicate(record -> record.getLoggerName().startsWith("io.quarkiverse.modulith.moments"))
             .assertLogRecords(records -> assertThat(records).extracting(LogRecord::getMessage)
@@ -36,19 +30,17 @@ class JobsDisabledTest {
     Scheduler scheduler;
 
     @Inject
-    TimeMachine timeMachine;
-
-    @Inject
-    RecordedMoments recorded;
+    Moments moments;
 
     @Test
-    void registersNoJobButShiftsTime() {
+    void registersNoJobButOffersTheTasks() {
         // act
-        timeMachine.shiftBy(Duration.ofHours(1));
+        var identities = Jobs.identities(scheduler);
 
         // assert
         assertThat(scheduler.isStarted()).isTrue();
-        assertThat(Jobs.identities(scheduler)).isEmpty();
-        assertThat(recorded.events()).containsExactly(HourHasPassed.of(LocalDateTime.of(2026, 3, 31, 21, 0)));
+        assertThat(identities).isEmpty();
+        assertThat(moments.getTasksToBeScheduled()).extracting(Moments.Task::getExpression)
+                .containsExactly("0 0 * * * ?", "0 0 0 * * ?");
     }
 }

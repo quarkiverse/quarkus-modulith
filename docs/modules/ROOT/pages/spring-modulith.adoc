@@ -13,6 +13,10 @@ Quarkus Modulith's own copies of these types in `io.quarkiverse.modulith` keep w
 planned for removal in 3.0.0. The compiler reports each use as a removal warning, so a build that fails on warnings
 must move to the `org.springframework.modulith` types first.
 
+Quarkus Modulith 2.2 follows Spring Modulith 2.2.0. This page maps what an application uses when it moves over.
+xref:spring-modulith-parity.adoc[] has the complete inventory: every feature with its status, every
+`spring.modulith.*` property, the artifacts, and the changes between Quarkus Modulith 2.1 and 2.2.
+
 [cols="1,1"]
 |===
 |Spring Modulith |Quarkus Modulith
@@ -42,7 +46,7 @@ The build verifies too, and the model is the injectable `ApplicationModules` bea
 |`io.quarkiverse.modulith.core.Filters.withoutModule("x")`
 
 |`ApplicationModuleDetectionStrategy`, `ApplicationModuleSourceFactory`, `ApplicationModulesFactory`
-|same names in `io.quarkiverse.modulith.core`, registered in `META-INF/services` instead of `spring.factories`; a registered `ApplicationModulesFactory` builds the model of module tests, as with Spring Modulith
+|same names in `io.quarkiverse.modulith.core`, registered in `META-INF/services` instead of `spring.factories`; a registered `ApplicationModulesFactory` builds the model of every build that has a `@Modulith` type, as Spring Modulith's runtime bootstrap and `ModuleTestExecution` do
 
 |`spring.modulith.detection-strategy`
 |`quarkus.modulith.detection-strategy`
@@ -54,7 +58,7 @@ The build verifies too, and the model is the injectable `ApplicationModules` bea
 |the same type, `org.springframework.modulith.ApplicationModuleInitializer`, run in module order at startup. The
 `io.quarkiverse.modulith` interface extends it and is deprecated since 2.1.0
 
-|`ApplicationModulesRuntime`, `ApplicationRuntime`
+|`ApplicationModulesRuntime`, `ApplicationRuntime`, `ApplicationModuleIdentifiers`
 |same names in `io.quarkiverse.modulith.core`, provided as beans
 
 |`ApplicationModulesExporter`, `META-INF/spring-modulith/application-modules.json`
@@ -78,14 +82,43 @@ documentation, but events are only delivered to methods annotated with Quarkus M
 |`spring-modulith-starter-jpa` and the `event_publication` table
 |`quarkus-modulith-events-jpa`, same table layout
 
-|`IncompleteEventPublications`, `CompletedEventPublications`
-|same names in `io.quarkiverse.modulith.events`
+|`IncompleteEventPublications`, `CompletedEventPublications`, `FailedEventPublications`, `AbandonedEventPublications`, `AbandonPolicy`
+|same names in `io.quarkiverse.modulith.events`; `AbandonPolicy` beans are CDI beans ordered by `@Priority`
+
+|`spring.modulith.events.resubmission.abandon-after-attempts`
+|`quarkus.modulith.events.resubmission.abandon-after-attempts`, unset by default, which means never, like `-1`
 
 |`spring.modulith.events.republish-outstanding-events-on-restart`
 |`quarkus.modulith.events.republish-outstanding-events-on-restart`
 
 |`spring.modulith.events.completion-mode`
 |`quarkus.modulith.events.completion-mode`
+
+|`spring.modulith.events.completion`
+|`quarkus.modulith.listeners.completion-timing`
+
+|`@Externalized`, `EventExternalizationConfiguration`, `RoutingTarget`
+|same names in `io.quarkiverse.modulith.events`. Event types may keep
+`@org.springframework.modulith.events.Externalized`; it is read by name. See xref:externalization.adoc[]
+
+|`spring-modulith-events-kafka`, `-amqp`, `-messaging`, `-jms`, `-jobrunr`
+|`quarkus-modulith-events-messaging` with a Quarkus Messaging connector, `quarkus-modulith-events-jms`,
+`quarkus-modulith-events-jobrunr`
+
+|`Moments`, `TimeMachine`, `HourHasPassed` and the other passage of time events
+|same names in `io.quarkiverse.modulith.moments` and `io.quarkiverse.modulith.moments.support`, see xref:moments.adoc[]
+
+|`ModulithObservationConvention`, `ModulithEventMetricsCustomizer`
+|same names in `io.quarkiverse.modulith.observability`, as CDI beans, see xref:observability.adoc[]
+
+|`spring.modulith.runtime.flyway-enabled`, `MigrationFilter`
+|`quarkus.modulith.flyway.enabled`, `io.quarkiverse.modulith.flyway.MigrationFilter`, see xref:flyway.adoc[]
+
+|`/actuator/modulith`
+|`/q/modulith`, see xref:documentation.adoc[]
+
+|every other `spring.modulith.*` property
+|xref:spring-modulith-parity.adoc#properties[the property table]
 
 |`@ApplicationModuleTest(mode = DIRECT_DEPENDENCIES)`
 |`@ApplicationModuleTest(mode = DIRECT_DEPENDENCIES)` plus `@TestProfile` with a subclass of `ApplicationModuleTestProfile`
@@ -109,6 +142,11 @@ documentation, but events are only delivered to methods annotated with Quarkus M
   name: `ApplicationModule.getJavaPackage()` (Spring's `getBasePackage()`), `getNamedInterfaceDetails()`
   (`getNamedInterfaces()`), `getPublishedEventTypes()` (`getPublishedEvents()`), `getBeans()` (`getSpringBeans()`,
   still available) and `ApplicationModules.getObjectComparator()` (`getComparator()`).
+* `module::*` and `module::**` are expanded into one allowed dependency per interface, as in Spring Modulith 2.2.0, so
+  `AllowedDependency.getTargetNamedInterface()` is always present; it stays an `Optional`, where Spring Modulith
+  returns the interface itself. `DependencyType.allBut(DependencyType...)` returns a `Set`; the `Collection` and
+  `Stream` overloads return a `Stream` as in Spring Modulith. `JavaPackage.findAnnotation` returns meta-annotation
+  attributes as declared, without attribute aliasing.
 * Field injection of beans of other modules is allowed by default, because it is the common style in Quarkus. Set
   `quarkus.modulith.verification.allow-field-injection=false` for Spring Modulith's rule.
 * Dependency descriptions follow ArchUnit's format. Cycles are reported once per cycle, with one reference per step.
@@ -120,12 +158,55 @@ documentation, but events are only delivered to methods annotated with Quarkus M
   reads it.
 * Listener conditions (`@ApplicationModuleListener(condition = ...)`) and `@Externalized` routing expressions are not
   evaluated as SpEL. The forms Spring users write are compiled to bytecode at build time, and anything else fails the
-  build. See xref:events.adoc[] and xref:externalization.adoc[].
+  build. Routing expressions are a subset of SpEL: property and method chains, `?.`, quoted text, `+` concatenation
+  and bean method calls. See xref:events.adoc[] and xref:externalization.adoc[].
+* A listener may also return a Mutiny `Uni`. A value a listener returns is not published as a new event.
 * Completion attempts count every delivery (`markProcessing`), not every resubmission, and a resubmission claims only
   `PUBLISHED` or `FAILED` publications (with takeover of stale ones). See xref:events.adoc[].
-* The registry stores events as JSON with the application's Jackson mapper. There is no JSON-B fallback.
-* Namastack Outbox is a Spring Boot library and is not supported. The registry's own outbox mode replaces it. Pulsar is
-  not a tested transport yet. Spring Modulith 2.1.2 has no Pulsar externalization either.
+* `FailedEventPublications.applyAbandonPolicy()` also covers stale deliveries and returns the number abandoned. The
+  outbox drain of event externalization marks a publication the policies give up on `ABANDONED` as well, once no
+  instance is sending it. `IncompleteEventPublications` is deprecated, but not marked for removal.
+* The Neo4j store counts a node without status that has a completion date as completed.
+* The registry stores events as JSON with the application's Jackson mapper, or with JSON-B when
+  `quarkus.modulith.events.serializer=jsonb` or Jackson is absent. Unlike Spring Modulith, a stored event type is only
+  read if a listener of the application takes it (`quarkus.modulith.events.serialization.restrict-types`, on by
+  default).
+* `quarkus.modulith.events.jdbc.schema-initialization.enabled` is `false` by default, where Spring Modulith creates the
+  tables by default since 2.1.
+* `RoutingTarget.getKey()` returns `Optional<String>`. A key that `routeKey` computes is used as it is, also when it
+  starts with `{` or `#{`.
+* With several transports there is one event publication per event for all of them, where Spring Modulith stores one
+  per broker module; a resubmission sends through all transports again.
+* Namastack Outbox is a Spring Boot library and is not supported. The registry's own outbox mode replaces it. AWS SQS
+  and SNS left Spring Modulith in 1.4 and have no extension here either.
+* Apache Pulsar is supported through Quarkus Messaging (`quarkus-messaging-pulsar`); Spring Modulith 2.2.0 has no Pulsar
+  externalization. A Pulsar producer writes to one topic, so targets computed by expressions must name the topic of
+  the default channel.
+* `Moments.Task.getExpression()` returns Quartz cron expressions (`0 0 * * * ?`) instead of Spring's `@hourly` and
+  `@daily`. `TimeMachine.shiftBy` replays the job ticks on the timeline, so it publishes the same events as the jobs
+  across daylight saving transitions.
+* `ModulithObservationConvention` is a CDI bean that returns names and key values, not a Micrometer
+  `ObservationConvention`. The server span is tagged with the first module a request enters; server metrics are not
+  tagged. `module.invocations.active` is off unless
+  `quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer=true`, like Spring Boot 4.2's
+  default. Events fired through `Event<Object>` or `BeanManager.getEvent()` for a type no injection point, observer or
+  jMolecules marker names are not counted.
+* The history table of a nested module has underscores for the dots of its identifier
+  (`flyway_schema_history_shipping_tracking`), and its migrations run once, for the nested module; Spring Modulith
+  2.2.0 keeps the dot and also runs them for the enclosing module. `MigrationFilter` beans decide about modules only;
+  the root migrations always run.
+* `spring.modulith.runtime.verification-enabled` has no equivalent, because verification runs at build time.
+* `/q/modulith` answers `GET` and `HEAD` only, and is served outside dev and test mode only with
+  `quarkus.modulith.endpoint.enabled=true`.
 * Module tests exclude beans at build time, so each bootstrap configuration triggers a new build. Spring Modulith builds
-  a smaller application context per test. Hibernate ORM entities of excluded modules stay mapped, see
-  xref:testing.adoc[].
+  a smaller application context per test. See xref:testing.adoc[].
+* Bootstrap modes follow every reference to another module by default
+  (`quarkus.modulith.test.bootstrap-dependencies=all`); set `components` for Spring Modulith's behaviour, which only
+  follows injected beans.
+* `@ApplicationModuleTest` has no `classes()` and `webEnvironment()`. It adds `restrictEntities`, which limits
+  Hibernate ORM to the entities of the started modules; without it the entities of all modules stay mapped.
+* `@Nested` test classes run with the profile of the enclosing class; Quarkus does not allow `@TestProfile` on them.
+* `ModuleTestExecution` iterates the started modules, not all modules, and `getBasePackages()` returns package names;
+  `getBootstrapPackages()` returns `JavaPackages`.
+* `PublishedEvents` records the application's base package, Quarkus Modulith Moments and the packages in
+  `quarkus.modulith.test.published-events-packages`.

@@ -63,7 +63,7 @@ public class InMemoryEventPublicationRepository implements EventPublicationRepos
     @Override
     public synchronized void markCompleted(UUID identifier, Instant completionDate) {
         TargetEventPublication current = publications.get(identifier);
-        if (Objects.isNull(current)) {
+        if (Objects.isNull(current) || current.isCompleted()) {
             return;
         }
         replace(current, Optional.of(completionDate), Status.COMPLETED, current.getCompletionAttempts(),
@@ -74,6 +74,27 @@ public class InMemoryEventPublicationRepository implements EventPublicationRepos
                 archive.put(identifier, completed);
             }
         }
+    }
+
+    @Override
+    public synchronized boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        TargetEventPublication current = publications.get(identifier);
+        if (Objects.isNull(current) || current.isCompleted()
+                || expectedStatus.filter(expected -> expected != current.getStatus()).isPresent()) {
+            return false;
+        }
+        publications.remove(identifier);
+        if (completionMode != CompletionMode.DELETE) {
+            completed().put(identifier, TargetEventPublication.of(identifier, current.getEvent(), current.getEventType(),
+                    current.getTargetIdentifier(), current.getPublicationDate(), Optional.of(abandonmentDate),
+                    Status.ABANDONED, current.getCompletionAttempts(), current.getLastResubmissionDate()));
+        }
+        return true;
+    }
+
+    @Override
+    public synchronized List<TargetEventPublication> findAbandonedPublications() {
+        return findByStatus(Status.ABANDONED);
     }
 
     @Override
@@ -129,8 +150,8 @@ public class InMemoryEventPublicationRepository implements EventPublicationRepos
 
     @Override
     public synchronized List<TargetEventPublication> findCompletedPublications() {
-        return completed().values().stream().filter(TargetEventPublication::isCompleted).sorted(PublicationCursor.ORDER)
-                .toList();
+        return completed().values().stream().filter(InMemoryEventPublicationRepository::isCompleted)
+                .sorted(PublicationCursor.ORDER).toList();
     }
 
     @Override
@@ -141,7 +162,7 @@ public class InMemoryEventPublicationRepository implements EventPublicationRepos
 
     @Override
     public synchronized List<TargetEventPublication> findByStatus(Status status) {
-        Map<UUID, TargetEventPublication> source = status == Status.COMPLETED ? completed() : publications;
+        Map<UUID, TargetEventPublication> source = status.isTerminal() ? completed() : publications;
         return source.values().stream().filter(p -> p.getStatus() == status).sorted(PublicationCursor.ORDER).toList();
     }
 
@@ -158,12 +179,20 @@ public class InMemoryEventPublicationRepository implements EventPublicationRepos
 
     @Override
     public synchronized void deleteCompletedPublications() {
-        completed().values().removeIf(TargetEventPublication::isCompleted);
+        completed().values().removeIf(InMemoryEventPublicationRepository::isCompleted);
     }
 
     @Override
     public synchronized void deleteCompletedPublicationsBefore(Instant instant) {
-        completed().values().removeIf(p -> p.getCompletionDate().filter(date -> date.isBefore(instant)).isPresent());
+        completed().values().removeIf(
+                p -> isCompleted(p) && p.getCompletionDate().filter(date -> date.isBefore(instant)).isPresent());
+    }
+
+    /**
+     * An abandoned publication has a completion date too, the instant it was abandoned, and is not completed.
+     */
+    private static boolean isCompleted(TargetEventPublication publication) {
+        return publication.isCompleted() && publication.getStatus() != Status.ABANDONED;
     }
 
     private Map<UUID, TargetEventPublication> completed() {

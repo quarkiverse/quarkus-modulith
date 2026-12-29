@@ -78,7 +78,11 @@ class RoutingExpressionCompilerTest {
             "{inject:keys.count(event.count)}", "{inject:keys.text(event.name).length()}", "a-{event.name}-b",
             "{inject:keys.pick(event).label}", "{inject:keys.either(event, event)}",
             "plain", "{event.thing.value}",
-            "#{#this.getName()}" })
+            "#{#this.getName()}", "#{name}", "#{getName()}", "#{labeled.label}", "#{labeled?.label}",
+            "{event.labeled?.label}", "#{holder?.content?.length()}", "#{labeled?.label()?.length()}",
+            "#{#this?.name}", "#{'fixed'}", "#{name + '-' + count}", "#{count + '-' + name}", "#{'n' + count + active}",
+            "{event.name + event.labeled?.label}", "#{@keys.text('x')}", "#{@keys.text('x' + name)}",
+            "{inject:keys.either(event, \"second\")}", "#{@keys?.text(name)?.length()}" })
     void compilesSupportedExpressions(String expression) throws IOException {
         // act
         String generated = compile(expression);
@@ -103,6 +107,11 @@ class RoutingExpressionCompilerTest {
             "{event.hidden()}|io.quarkiverse.modulith.events.deployment.externalization.fixtures.compile.other.BaseWithHidden.hidden() is not accessible, make it public",
             "{event.internal.value}|io.quarkiverse.modulith.events.deployment.externalization.fixtures.compile.other.Internal is not accessible, make it public",
             "{event.count.value}|cannot access members of the int value",
+            "{event.count?.value}|cannot access members of the int value",
+            "#{count + count}|+ only joins texts, but neither of its first two values is a String: int and int",
+            "#{labeled + count + name}|+ only joins texts, but neither of its first two values is a String: io.quarkiverse.modulith.events.deployment.externalization.fixtures.compile.Labeled and int",
+            "{event.reset()}|io.quarkiverse.modulith.events.deployment.externalization.fixtures.compile.CompileEvent.reset() returns nothing",
+            "#{@keys.count('x')}|io.quarkiverse.modulith.events.deployment.externalization.fixtures.compile.Keys has no accessible method count taking 1 matching argument(s)",
             "{event.tags.length}|cannot access members of the int[] value",
             "{event.duration.seconds}|the type java.time.Duration is not known to the build",
             "{inject:nobody.of(event)}|there is no bean named nobody, declare one with @Named(\"nobody\")",

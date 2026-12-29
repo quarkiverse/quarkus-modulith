@@ -17,11 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import io.quarkiverse.modulith.core.DependencyDepth;
 import io.quarkiverse.modulith.deployment.model.Fixtures;
 import io.quarkiverse.modulith.deployment.model.ModuleModel;
-import io.quarkiverse.modulith.docs.DiagramStyle;
-import io.quarkiverse.modulith.docs.ElementsWithoutRelationships;
 import io.quarkus.paths.PathVisit;
 import io.quarkus.runtime.LaunchMode;
 
@@ -32,8 +29,7 @@ class DocsSettingsTest {
             + ".a.A.b> has type <" + CYCLE + ".b.B> in (A.java:0)   2. Dependencies of b     - Field <" + CYCLE
             + ".b.B.a> has type <" + CYCLE + ".a.A> in (B.java:0)";
 
-    static final DiagramSettings DIAGRAM = new DiagramSettings(DiagramStyle.C4, DependencyDepth.IMMEDIATE,
-            Optional.empty(), ElementsWithoutRelationships.HIDDEN);
+    static final DiagramSettings DIAGRAM = DiagramSettings.defaults();
 
     @ParameterizedTest
     @CsvSource({
@@ -65,7 +61,7 @@ class DocsSettingsTest {
 
         // act
         Map<String, String> files = DocumentationWriter.render(fixture.model, fixture.build(),
-                DocsOptions.diagram(DIAGRAM), DocsOptions.canvas(config));
+                DocsOptions.diagram(DIAGRAM, List.of()), DocsOptions.canvas(config));
 
         // assert
         assertThat(files.get("module-web.adoc")).contains(expected);
@@ -151,6 +147,6 @@ class DocsSettingsTest {
     }
 
     static CanvasSettings canvas(CanvasGroupings groupings) {
-        return new CanvasSettings(groupings, false, false, Optional.empty());
+        return CanvasSettings.of(groupings);
     }
 }

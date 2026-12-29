@@ -8,7 +8,7 @@ import java.util.List;
  * @param beanName the bean the chain starts at, empty when it starts at the event
  * @param members the members accessed one after the other
  */
-record ExpressionChain(String beanName, List<ExpressionMember> members) {
+record ExpressionChain(String beanName, List<ExpressionMember> members) implements ExpressionNode {
 
     ExpressionChain {
         members = List.copyOf(members);

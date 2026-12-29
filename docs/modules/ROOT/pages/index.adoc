@@ -14,6 +14,8 @@ Quarkus Modulith helps you build a modular monolith on Quarkus. It brings the id
 
 The module model is computed from the Jandex index and the class files during the build. Nothing is scanned at runtime, so native executables work the same way.
 
+xref:spring-modulith-parity.adoc[] lists every Spring Modulith 2.2.0 feature with its status in Quarkus Modulith.
+
 == Installation
 
 Add the extension to your build:

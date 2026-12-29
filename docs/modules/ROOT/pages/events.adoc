@@ -66,6 +66,26 @@ public @interface SynchronousListener {
 }
 ----
 
+=== Listeners that return a future
+
+A listener may return a `java.util.concurrent.CompletionStage` (so also a `CompletableFuture`) or a Mutiny `Uni`. The delivery then ends when the result completes, not when the method returns, as with Spring Modulith:
+
+[source,java]
+----
+@ApplicationModuleListener
+CompletionStage<Void> on(OrderPlaced event) {
+    return warehouse.reserve(event.orderId()); // a non-blocking client
+}
+----
+
+* When the result completes successfully, the publication is marked completed. When it fails, the publication is marked failed with the cause (a `CompletionException` around it is removed), and the failure is logged like an exception the listener throws. A cancelled result is a failure.
+* A `Uni` is subscribed once by the dispatcher. Before 2.2 the result of a listener was ignored: the publication completed when the method returned, and a returned `Uni` never ran.
+* An asynchronous listener that completes its publication in its own transaction (`completion-timing=in-listener`, a store and a transactional `propagation`) waits for the result on its listener thread, a worker or virtual thread and never an I/O thread, so that the transaction commits the completion together with the listener's work, or rolls both back when the result fails. Nothing bounds that wait, as in Spring Modulith: the thread and the transaction are held until the result completes, and a transaction timeout only marks the transaction for rollback. Always give such a result a timeout (`orTimeout`, `Uni.ifNoItem().after(...).fail()`).
+* In every other case (`async = false`, `completion-timing=in-interceptor`, no transaction, no store) nothing waits: the listener's transaction ends when the method returns, and the publication is completed or failed from the listener executor once the result completes. A result that is already complete when the method returns is handled at once.
+* A pending result counts as a running delivery: shutdown waits for it up to `quarkus.modulith.listeners.shutdown-timeout`. A publication whose result is not there by then stays incomplete in the registry, unless the result arrives while the executor still accepts work.
+
+Other return values are ignored, including a Mutiny `Multi`, which is never subscribed. Unlike Spring's event listeners, a returned value is not published as a new event.
+
 === Conditions
 
 Spring Modulith evaluates SpEL. Quarkus Modulith compiles the conditions Spring users write into bytecode at build time, and fails the build for anything else, so a typo never turns into a silently skipped listener:
@@ -102,12 +122,43 @@ Without a registry, an event whose listener fails, or that is lost because the a
 . When the event is fired, one publication per listener is stored with status `PUBLISHED`, in the publishing transaction. If that transaction rolls back, the publications go with it.
 . Right before the listener runs, the publication becomes `PROCESSING` and counts one more completion attempt, in a short transaction of its own. A publication that is completed or gone by then is not delivered.
 . When the listener succeeds, the publication is `COMPLETED`, then updated, deleted or archived depending on the completion mode.
-. When it fails, the publication becomes `FAILED`.
-. Submitting a publication again first claims it with one conditional update to `RESUBMITTED`, which only succeeds while the publication is `PUBLISHED` or `FAILED`. A publication another instance claimed or is delivering cannot be claimed, so several instances can share a table without delivering a publication twice through resubmission. A claimed or processing publication whose last publication date (the last resubmission, or else the publication) is older than `quarkus.modulith.events.staleness.processing`, or else `.resubmitted`, or else `republish-older-than` (default `5m`), is taken over, so a delivery whose instance died (killed, out of memory, redeployed) is delivered again, also with the default configuration. The trade-off: a delivery that is still running after that age, for example a listener slower than `republish-older-than`, is taken over too and delivered twice, so delivery is at least once (see <<Delivery guarantees>>). Set `quarkus.modulith.events.staleness.processing` above the duration of the slowest listener. This is stricter than Spring Modulith 2.1.2, whose claim only excludes `RESUBMITTED`.
+. When it fails, the publication becomes `FAILED`, or `ABANDONED` when an abandon policy or the attempt limit gives up on it (see <<abandoning-publications>>).
+. Submitting a publication again first claims it with one conditional update to `RESUBMITTED`, which only succeeds while the publication is `PUBLISHED` or `FAILED`. A publication another instance claimed or is delivering cannot be claimed, so several instances can share a table without delivering a publication twice through resubmission. A claimed or processing publication whose last publication date (the last resubmission, or else the publication) is older than `quarkus.modulith.events.staleness.processing`, or else `.resubmitted`, or else `republish-older-than` (default `5m`), is taken over, so a delivery whose instance died (killed, out of memory, redeployed) is delivered again, also with the default configuration. The trade-off: a delivery that is still running after that age, for example a listener slower than `republish-older-than`, is taken over too and delivered twice, so delivery is at least once (see <<Delivery guarantees>>). Set `quarkus.modulith.events.staleness.processing` above the duration of the slowest listener. This is stricter than Spring Modulith 2.2.0, whose claim only excludes `RESUBMITTED`.
 . A resubmission that cannot hand the publication to its listener, because the event cannot be read or the dispatcher refuses it, logs a warning and marks the publication `FAILED` with one more attempt, so `abandon-after-attempts` eventually applies to it.
 . Listeners that another component delivers, such as the outbox drain of event externalization, are left out of every resubmission: they declare themselves through a `ResubmissionExclusion` bean.
 
-Completion attempts count deliveries. Spring Modulith 2.1.2 counts differently: one when the publication is stored and one per resubmission, none when processing. Rows a Spring application wrote keep their count after a migration, so `abandon-after-attempts` may see one attempt more for them.
+[cols="1,3,2"]
+|===
+|Status |Meaning |Next
+
+|`PUBLISHED`
+|Stored with the event, not delivered yet.
+|`PROCESSING`, or `RESUBMITTED` when a resubmission claims it
+
+|`PROCESSING`
+|Its listener is running. Counts one completion attempt.
+|`COMPLETED`, `FAILED` or `ABANDONED`; `RESUBMITTED` once stale
+
+|`FAILED`
+|Its listener threw, a staleness check gave up waiting, or it could not be handed to its listener.
+|`RESUBMITTED`, or `ABANDONED` through `applyAbandonPolicy()`
+
+|`RESUBMITTED`
+|Claimed by a resubmission, about to be delivered again.
+|`PROCESSING`; `RESUBMITTED` again once stale
+
+|`COMPLETED`
+|Its listener succeeded. Terminal: updated, deleted or archived depending on the completion mode.
+|none
+
+|`ABANDONED` _(since 2.2.0)_
+|The registry gave up on it. Its listener did not succeed. Terminal: kept, deleted or archived like a completed one, and never among the completed ones.
+|none
+|===
+
+`EventPublication.Status.isTerminal()` is `true` for `COMPLETED` and `ABANDONED`.
+
+Completion attempts count deliveries. Spring Modulith 2.2.0 counts differently: one when the publication is stored and one per resubmission, none when processing. Rows a Spring application wrote keep their count after a migration, so `abandon-after-attempts` may see one attempt more for them.
 
 === Submitting publications again
 
@@ -117,20 +168,97 @@ Inject the API beans:
 |===
 |Bean |Methods
 
-|`IncompleteEventPublications`
+|`IncompleteEventPublications` _(deprecated since 2.2.0, as in Spring Modulith 2.2: use `FailedEventPublications`)_
 |`findIncompletePublications()`, `resubmitIncompletePublications(Predicate)`, `resubmitIncompletePublicationsOlderThan(Duration)`, `resubmitIncompletePublications(ResubmissionOptions)`
 
 |`FailedEventPublications`
-|`resubmit(ResubmissionOptions)`: failed publications only, at most `maxInFlight` in flight (`RESUBMITTED` or `PROCESSING`) at a time, one batch of `batchSize`, older than `minAge`, matching the filter. Spring Modulith 2.1.2 counts `RESUBMITTED` only.
+|`resubmit(ResubmissionOptions)`: failed publications only, at most `maxInFlight` in flight (`RESUBMITTED` or `PROCESSING`) at a time, one batch of `batchSize`, older than `minAge`, matching the filter. Spring Modulith 2.2.0 counts `RESUBMITTED` only. `applyAbandonPolicy()` and `applyAbandonPolicy(AbandonPolicy)` _(since 2.2.0)_: see <<abandoning-publications>>.
 
 |`CompletedEventPublications`
 |`findAll()`, `deletePublications(Predicate)`, `deletePublicationsOlderThan(Duration)`
 
 |`AbandonedEventPublications`
-|`findAll()`, `deletePublications(Predicate)`: publications with `quarkus.modulith.events.resubmission.abandon-after-attempts` attempts, which resubmission and the outbox drain skip, page by page
+|`findAll()`, `deletePublications(Predicate)`, `deletePublicationsOlderThan(Duration)` _(since 2.2.0)_: the publications the registry gave up on, which resubmission and the outbox drain skip, page by page. See <<abandoning-publications>>.
 |===
 
 Every resubmission and deletion reads the store page by page (`quarkus.modulith.events.republish-batch-size`, default 100, at least 1), in the database, and deserializes an event only when a filter or the listener needs it. A publication whose listener no longer exists is marked `FAILED`, as in Spring Modulith.
+
+[[abandoning-publications]]
+=== Abandoning publications
+
+Some failures are not worth another attempt: an event no listener can ever handle, or a publication that failed too often. The registry gives up on such a publication and marks it `ABANDONED` instead of `FAILED`, as Spring Modulith 2.2 does. An abandoned publication is never submitted again, the staleness monitor ignores it, and it is not completed: `CompletedEventPublications` neither lists nor deletes it, and the `delete-completed-interval` job leaves it alone. `AbandonedEventPublications` lists and deletes it.
+
+Two things decide, in this order:
+
+. The `AbandonPolicy` beans, highest `@Priority` first. Each returns `ABANDON`, `RETAIN` or `DEFAULT`; the first one that does not return `DEFAULT` decides.
+. `quarkus.modulith.events.resubmission.abandon-after-attempts`: the publication is abandoned once it has that many completion attempts. Unset or `-1` (Spring Modulith's default) means never. `0` and other values below `1` fail the startup.
+
+Without a policy bean and without a limit nothing is abandoned, and recording a failure costs no extra read.
+
+[source,java]
+----
+@Singleton
+@Priority(100)
+class PaymentAbandonPolicy implements AbandonPolicy {
+
+    @Override
+    public Decision shouldAbandon(EventPublication publication) {
+        if (publication.getEvent() instanceof PaymentRequested) {
+            return Decision.RETAIN; // retried until it succeeds, whatever the limit
+        }
+        if (publication.getEvent() instanceof NewsletterRequested) {
+            return Decision.ABANDON; // one attempt is enough
+        }
+        return Decision.DEFAULT; // the next policy, then abandon-after-attempts
+    }
+}
+----
+
+A policy runs on the thread that records the failure, with the event deserialized if it asks for it, so keep it fast and free of I/O. A policy that throws retains the publication, also against the limit, so a policy that reads the event must cope with an event it cannot read; its first failure is logged at `WARN`, the following ones at `DEBUG`. A publication that was not delivered yet (`PUBLISHED` without attempts) is never asked about: a policy decides about failures and does not keep a new publication from its first delivery. A publication the staleness monitor marked `FAILED`, or whose claim went stale, is a failure and is asked about, also when it has no attempt recorded, so a policy that must see one delivery checks `getCompletionAttempts()`.
+
+The decision is taken:
+
+* when a delivery fails, right before the publication would become `FAILED`. Only a publication that still is `PROCESSING` is abandoned, in one conditional update, so a publication another instance completed or took over in the meantime is left alone.
+* in every resubmission (at startup, periodic, through the API beans), which skips what the policies give up on. `RETAIN` beats the limit there as well.
+* in the outbox drain of event externalization, which marks what the policies give up on `ABANDONED` with the same conditional update, and goes on with the next publication. At one an instance is still sending the run stops, as at any publication another instance is sending, so that later events do not overtake it; one whose sender stopped is taken over first, once stale.
+* on request, with `FailedEventPublications.applyAbandonPolicy()`: it applies the policy beans and the limit to the publications nobody is delivering (the `FAILED` ones, and those left `PUBLISHED`, `PROCESSING` or `RESUBMITTED` for longer than the takeover age by an instance that is gone), page by page, each with an update that only succeeds while the publication still has the status it was read with, and returns how many it abandoned. `applyAbandonPolicy(AbandonPolicy)` uses the given policy in place of the beans, then the limit. Call it from a scheduled method to abandon retroactively, after adding a policy or lowering the limit. Spring Modulith 2.2 never abandons retroactively by itself either.
+
+An abandonment as a delivery fails is logged at `WARN` with the publication identifier, event type, listener and attempts, one in the outbox drain with the identifier, event type and attempts, never the event. `applyAbandonPolicy` logs one `WARN` with the number it abandoned, and each publication at `DEBUG`.
+
+What happens to an abandoned publication follows the completion mode:
+
+[cols="1,3"]
+|===
+|`completion-mode` |An abandoned publication
+
+|`update`
+|keeps its row with status `ABANDONED` and the instant it was abandoned as completion date
+
+|`delete`
+|is deleted. Only the log line remains, so prefer `update` or `archive` if abandoned publications must be inspected.
+
+|`archive`
+|moves to the archive with status `ABANDONED`, where `AbandonedEventPublications` looks
+|===
+
+`AbandonedEventPublications.deletePublicationsOlderThan(Duration)` deletes the publications abandoned longer ago than the duration.
+
+A failed publication the policies give up on, but whose status could not be set, counts as abandoned too: resubmission skips it and `AbandonedEventPublications.findAll()` lists it with its status `FAILED`. That is the case for publications that reached the limit under 2.1.0, in the legacy JDBC structure, with a store of your own that does not implement `markAbandoned`, and for a JPA table created before 2.2.0 whose status column does not accept the new value (see xref:event-stores.adoc#upgrading-jpa-tables[Upgrading tables created before 2.2.0]). `applyAbandonPolicy()` sets their status where the store can. `deletePublicationsOlderThan` only deletes publications with the status, which have an abandonment date.
+
+[[upgrading-abandoned]]
+==== Upgrading from 2.1.0
+
+These notes cover abandoned publications. xref:spring-modulith-parity.adoc#upgrading[Upgrading from 2.1 to 2.2] lists every behaviour change of the release.
+
+* 2.1.0 had no `ABANDONED` status: a publication with `abandon-after-attempts` attempts stayed `FAILED` and was skipped. It still is skipped and listed. Call `FailedEventPublications.applyAbandonPolicy()` once to mark those publications.
+* `AbandonedEventPublications.findAll()` lists, besides the `ABANDONED` publications, only incomplete publications nobody is delivering that the policies give up on (`FAILED` ones, and those left `PUBLISHED`, `PROCESSING` or `RESUBMITTED` for longer than the takeover age); 2.1 also listed a publication at the limit while it was being delivered.
+* In `delete` completion mode abandoning now deletes the publication at the failure that reaches the limit. Under 2.1.0 it stayed in the table as `FAILED`.
+* `abandon-after-attempts=-1` means "never", as in Spring Modulith. Under 2.1.0 `-1` and `0` skipped every publication; `0` now fails the startup.
+* Monitoring that counts `FAILED` rows to find publications that gave up must count `ABANDONED` too.
+* During a rolling upgrade a 2.1.0 instance reads an `ABANDONED` row another instance wrote: the JDBC and Neo4j stores of 2.1.0 fail that read with `IllegalArgumentException` (unknown status), its MongoDB store reads the row as completed, and its JPA store cannot read the value either once the table accepts it. Upgrade every instance before a policy or a limit can abandon, or keep `abandon-after-attempts` unset and add policy beans only once all instances run 2.2.0.
+* `EventPublication.Status` has a new constant: a `switch` over it without `default` no longer compiles as exhaustive. `IncompleteEventPublications` is deprecated, which fails a build that treats deprecation warnings as errors.
+* Failed publications at the limit whose status cannot be set (see above) still take up room in the batches of `FailedEventPublications.resubmit(ResubmissionOptions)`, as under 2.1.0, and can keep it from reaching resubmittable ones behind them. Delete them through `AbandonedEventPublications` or let `applyAbandonPolicy()` mark them.
+* A custom `EventPublicationRepository` keeps working: the new methods have defaults that abandon nothing. With a policy or a limit each failed delivery now reads its publication through `findIncompletePublication`, whose default scans the incomplete publications: override it. Implement `markAbandoned`, `findAbandonedPublications` and `deleteAbandonedPublicationsBefore`, and make the completed queries skip `ABANDONED`, to store the status; the `AbandonedPublicationsContract` family of `quarkus-modulith-events-tck` checks an implementation.
 
 === Jobs
 
@@ -155,7 +283,7 @@ The periodic jobs are registered with the programmatic scheduler API and skip a 
 
 === Completion modes
 
-`quarkus.modulith.events.completion-mode` _(build, readable at runtime)_: `update` (default) sets the completion date and keeps the row, `delete` removes it, `archive` moves it to `event_publication_archive`, where every query about completed publications looks. The JPA store maps the archive entity in `archive` mode only. In `archive` mode, `CompletedEventPublications.deletePublications(Predicate)` deletes the matching archived publications and returns how many it deleted. This differs from Spring Modulith 2.1.2 on purpose: there, deleting by identifier only touches the publication table, so the call deletes nothing in `archive` mode.
+`quarkus.modulith.events.completion-mode` _(build, readable at runtime)_: `update` (default) sets the completion date and keeps the row, `delete` removes it, `archive` moves it to `event_publication_archive`, where every query about completed publications looks. The JPA store maps the archive entity in `archive` mode only. In `archive` mode, `CompletedEventPublications.deletePublications(Predicate)` deletes the matching archived publications and returns how many it deleted. This differs from Spring Modulith 2.2.0 on purpose: there, deleting by identifier only touches the publication table, so the call deletes nothing in `archive` mode.
 
 === CDI transactional observers
 
@@ -165,13 +293,94 @@ With a store present, CDI observers of the application notified after a successf
 
 Publication dates come from the application's `java.time.Clock` bean when there is one, else from the UTC system clock.
 
-Events are written as JSON by the `EventSerializer` bean of `quarkus-modulith-events`, which uses the application's Jackson mapper: Jackson 2 on Quarkus 3, Jackson 3 on Quarkus 4. Declare a bean of that type to replace it. Like Spring Modulith, the stored format follows the application mapper's settings (naming strategy, unknown properties, dates), so changing them changes what new rows contain and what old rows must still match. Keep the mapper settings stable, or provide a dedicated `EventSerializer`. A store that keeps text uses `toString()` on the serialized form.
+Events are written as JSON by the `EventSerializer` bean of `quarkus-modulith-events`. Declare a bean of that type to replace it. A store that keeps text uses `toString()` on the serialized form.
+
+==== Jackson or JSON-B
+
+`quarkus.modulith.events.serializer` _(build)_ selects the JSON library of the default serializer:
+
+[cols="1,3"]
+|===
+|Value |Serializer
+
+|`auto` (default)
+|Jackson when `quarkus-jackson` is part of the application, otherwise JSON-B when `quarkus-jsonb` is. With neither, and no class of the application that implements `EventSerializer`, the build fails and names both extensions. An application that has both keeps Jackson, as before 2.2.
+
+|`jackson`
+|The application's Jackson mapper: Jackson 2 on Quarkus 3, the Jackson 3 `JsonMapper` on Quarkus 4. The build fails when `quarkus-jackson` is missing.
+
+|`jsonb`
+|The application's `jakarta.json.bind.Jsonb` of `quarkus-jsonb`. The build fails when `quarkus-jsonb` is missing.
+|===
+
+Only the selected serializer is registered, so the other library is never loaded. Like Spring Modulith, the stored format follows the settings of the application's mapper or `Jsonb` (naming strategy, unknown properties, dates), so changing them changes what new rows contain and what old rows must still match. Keep those settings stable, or provide a dedicated `EventSerializer`.
+
+Choose Jackson unless the application has a reason not to carry it: it binds more event shapes without annotations, and it is what Spring Modulith stores, so only Jackson reads the rows of an application that moves over from Spring Modulith. Choose JSON-B for an application that already uses JSON-B and should not ship a second JSON library. JSON-B (Yasson 3.0) reads records, beans with setters, nested values, collections, maps, enums, `Optional` and most `java.time` types without annotations, like Jackson. It differs from the application's Jackson mapper in these points, which `SerializerDifferencesTest` pins (except the one about public classes):
+
+* A class whose fields are only set by its constructor needs `@JsonbCreator` on that constructor or on a static factory method. Without it the event is written, and reading it back fails (`No default constructor found`), so its publications can never be resubmitted. Records need nothing.
+* A property with a getter and no setter (and no creator parameter) is written and then silently left at its default when the event is read back. Jackson sets the field.
+* `java.time.Year`, `java.util.Locale` and `java.util.Currency` are written as beans (`{"leap":false,"value":2026}`) and cannot be read back. Use a `JsonbAdapter`, or another type such as `int` or `String`. The passage of time events of `quarkus-modulith-moments` contain a `Year` and a `Locale` and come with their own adapters, registered when `quarkus-jsonb` is present.
+* Event classes and their nested types must be public.
+* The JSON differs: JSON-B writes properties in alphabetical order and leaves `null` values out, Jackson writes them in declaration order with `null`.
+
+A property typed as an interface or an abstract class needs type information with either library (`@JsonbTypeInfo`, `@JsonTypeInfo`). The event itself does not: the registry stores its concrete class.
+
+Because the JSON differs, do not change the serializer of an application that has stored publications: complete or delete them first (`IncompleteEventPublications`, `CompletedEventPublications`, or wait for the listeners and the cleanup job). Rows written by the other serializer may still be readable, but that is not guaranteed for every event shape, and the stores look a publication up by its event (`EventPublicationRepository.findIncompletePublicationsByEventAndTargetIdentifier`) by comparing the serialized form, which no longer matches when the same event is serialized by the other library.
+
+==== An application without Jackson
+
+`quarkus-modulith-events` depends on `quarkus-jackson`, and `quarkus-jsonb` is an optional dependency, so that existing applications keep building unchanged. To serialize events with JSON-B only, add `quarkus-jsonb` and exclude Jackson from every Quarkus Modulith dependency of the application that brings `quarkus-modulith-events` (the stores and the externalization transports):
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.quarkiverse.modulith</groupId>
+    <artifactId>quarkus-modulith-events-jdbc</artifactId>
+    <exclusions>
+        <exclusion>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson</artifactId>
+        </exclusion>
+        <exclusion>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson-deployment</artifactId>
+        </exclusion>
+    </exclusions>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-jsonb</artifactId>
+</dependency>
+----
+
+Both exclusions are needed. Quarkus applies the exclusions of an extension dependency to its deployment artifact too, and with only `quarkus-jackson` excluded the build still runs the Jackson build steps without their runtime classes and fails with `NoClassDefFoundError: io/quarkus/jackson/JacksonMixin`. With both, `auto` selects JSON-B and no Jackson data binding is on the class path, in the JVM and in a native executable; the `events-jsonb` integration test is such an application. Another extension of the application that needs Jackson, such as `quarkus-rest-jackson`, brings it back, and `auto` then selects Jackson again: set `quarkus.modulith.events.serializer=jsonb` to keep JSON-B. `quarkus-modulith-events-jobrunr` always needs Jackson, because JobRunr stores its jobs with it. A future major version will make both JSON extensions optional.
+
+==== Stored event types
+
+A stored publication names the class of its event, and the serializer binds the stored JSON to that class. The publication store is outside the application, so the registry only reads a publication whose type is one a listener of the application takes, or a subtype of one: the event types of `@ApplicationModuleListener` methods, of the CDI observers the registry delivers, and of event externalization. The list is computed at build time. A publication of any other type is not deserialized and its class is not initialized: reading its event fails with an `IllegalStateException`, like a publication whose class no longer exists, a warning names the type and the publication once per type (never the event), and a resubmission marks the publication failed. So somebody who can write to the publication table cannot make the application bind JSON to an arbitrary class on its class path as the event. Only the type of the event is checked: what is bound inside it (polymorphic properties, default typing) follows the configuration of the application's mapper. A resubmitted event must also be an instance of the event type of the listener the publication names.
+
+A listener of `Object`, or of an interface, takes every class that extends or implements it, and the check is as wide as that type. Event externalization adds the annotated `@Externalized` types; when the application declares its own `EventExternalizationConfiguration` bean, which can select any event, it adds every type externalization observes, and that is `Object` when a bean of the application injects `Event<Object>`. When `Object` is among the accepted types, a warning says that the restriction has no effect. An `@Externalized` type of a library that has no Jandex index is not found at build time: list it in `additional-types`. Listing publications (`findAll()`, `findIncompletePublications()`) never fails because of a rejected row, since events are read on first access: the identifier, listener, type name, dates and status stay readable, only `getEvent()` fails.
+
+[cols="1,3"]
+|===
+|Property |Meaning
+
+|`quarkus.modulith.events.serialization.restrict-types`
+|`true` by default. `false` reads every type, as before 2.2. Read when the first stored event is read.
+
+|`quarkus.modulith.events.serialization.additional-types`
+|Fully qualified names of types to read besides the listened ones, with their subtypes. For publications no current listener takes: completed publications of a listener that was removed, publications written by another application into the same table, or rows an application stores through the `EventPublicationRepository` itself. Read when the first stored event is read.
+|===
+
+The check applies inside a running application, for every store, and fails closed: an application that excludes the guard bean reads no stored event. It does not cover the jobs of `quarkus-modulith-events-jobrunr`, which JobRunr keeps in its own tables and whose handler loads the event type itself. An application upgrading to 2.2 that stores publications through the `EventPublicationRepository` itself, or keeps completed publications of listeners it removed, lists those types in `additional-types`. Code that uses a store outside one, such as a plain unit test, reads every type. The contract tests of `quarkus-modulith-events-tck` store publications of `TckEvent` through the repository, without a listener, so the TCK jar lists that type in `additional-types` in its `META-INF/microprofile-config.properties`. A test application that sets `additional-types` itself replaces that value and has to name `io.quarkiverse.modulith.events.tck.TckEvent` again.
+
+==== Native executables
 
 Every listened event type is registered for reflection in native executables with its whole type graph and every known subtype, since the registry stores the concrete class. For a listener of a JDK type, such as `Object` or `Serializable`, only the subtypes in the application are registered, with a build warning; annotate other event types with `@RegisterForReflection`.
 
 == The JPA store
 
-`quarkus-modulith-events-jpa` keeps publications in the `event_publication` table with Spring Modulith's columns and status values, so an application moving from Spring Modulith keeps its table: the shop integration tests let Spring Modulith 2.1.2 write a publication, and Quarkus Modulith read, resubmit and complete it.
+`quarkus-modulith-events-jpa` keeps publications in the `event_publication` table with Spring Modulith's columns and status values, so an application moving from Spring Modulith keeps its table: the shop integration tests let Spring Modulith 2.2.0 write a publication, and Quarkus Modulith read, resubmit and complete it, and let each side read a publication the other abandoned.
 
 [cols="1,3"]
 |===
@@ -203,7 +412,7 @@ The first index is Spring Modulith's. The second, which a schema generated by Hi
 
 Every query is portable HQL. A publication date bound at or after 9999-12-30 is no bound, so "every publication" never meets the timestamp range of the database. An event published inside a read-only listener transaction, whose session does not flush by itself, is flushed right away, so its deliveries find it after the commit. The repository and the read-only transactions are default beans (`@DefaultBean` on Quarkus 3, `@Reserve` on Quarkus 4): an application's own `EventPublicationRepository` or `ReadOnlyTransactions` bean replaces them. Looking up the incomplete publication of an equal event compares the stored text in Java, page by page over the listener's publications, so it also works where long text cannot be compared in SQL (Oracle `CLOB`). The tests run on H2, PostgreSQL and MySQL; the repository contract also runs on PostgreSQL 18 from Dev Services.
 
-`event_publication_archive` has the same columns. Rows without status, written by older Spring Modulith versions, read as `COMPLETED` when they have a completion date and as `FAILED` otherwise, so the failed-publication resubmission picks them up, as in Spring Modulith 2.1.2 and the other stores.
+`event_publication_archive` has the same columns. Rows without status, written by older Spring Modulith versions, read as `COMPLETED` when they have a completion date and as `FAILED` otherwise, so the failed-publication resubmission picks them up, as in Spring Modulith 2.2.0 and the other stores.
 
 == Delivery guarantees
 

@@ -4,12 +4,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import jakarta.annotation.PostConstruct;
@@ -21,6 +24,7 @@ import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
 
+import io.quarkiverse.modulith.events.AbandonPolicy;
 import io.quarkiverse.modulith.events.CompletedEventPublications;
 import io.quarkiverse.modulith.events.EventPublication;
 import io.quarkiverse.modulith.events.EventPublication.Status;
@@ -29,6 +33,7 @@ import io.quarkiverse.modulith.events.IncompleteEventPublications;
 import io.quarkiverse.modulith.events.ResubmissionOptions;
 import io.quarkiverse.modulith.events.config.EventsConfig;
 import io.quarkiverse.modulith.events.core.EventPublicationRepository;
+import io.quarkiverse.modulith.events.core.EventTypes;
 import io.quarkiverse.modulith.events.core.FailedCriteria;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.PublicationTargetIdentifier;
@@ -44,14 +49,21 @@ import io.quarkus.runtime.ShutdownEvent;
 /**
  * The event publication registry, built on the {@link EventPublicationRepository} of the store in use, like Spring
  * Modulith's {@code DefaultEventPublicationRegistry}. It stores publications for the dispatcher, drives their
- * lifecycle ({@code PUBLISHED}, {@code PROCESSING}, {@code COMPLETED} or {@code FAILED}, {@code RESUBMITTED}), and is
- * the bean behind {@link IncompleteEventPublications}, {@link CompletedEventPublications},
+ * lifecycle ({@code PUBLISHED}, {@code PROCESSING}, {@code COMPLETED} or {@code FAILED}, {@code RESUBMITTED},
+ * {@code ABANDONED}), and is the bean behind {@link IncompleteEventPublications}, {@link CompletedEventPublications},
  * {@link FailedEventPublications}, and through {@link DefaultAbandonedEventPublications} of
  * {@link io.quarkiverse.modulith.events.AbandonedEventPublications}.
  * <p>
  * Every read of a potentially large set goes page by page, and resubmission claims each publication with a
  * conditional update first, so that several instances sharing a database resubmit each publication once.
+ * <p>
+ * The registry gives up on a publication when the {@link AbandonPolicies} say so: as its delivery fails, which marks
+ * it {@code ABANDONED} instead of {@code FAILED}, and in {@link #applyAbandonPolicy()}. A failed publication they give
+ * up on whose status was not updated, because a version before 2.2.0 or a store that cannot record the status left it
+ * {@code FAILED}, counts as abandoned all the same: it is not resubmitted and {@link #findAbandoned()} lists it.
+ * Without a policy and without an attempt limit none of this costs a read.
  */
+@SuppressWarnings("deprecation")
 @Singleton
 public class DefaultEventPublicationRegistry implements EventPublicationRegistry, IncompleteEventPublications,
         CompletedEventPublications, FailedEventPublications {
@@ -59,6 +71,9 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     static final int SHUTDOWN_REPORT_SIZE = 100;
     static final Set<Status> ELIGIBLE = Set.of(Status.PUBLISHED, Status.FAILED);
     static final Set<Status> FAILED_ONLY = Set.of(Status.FAILED);
+    static final Set<Status> STALE_ONLY = Set.of();
+    private static final String ABANDONED = "Abandoned event publication %s of type %s for listener %s after %d"
+            + " completion attempt(s)";
     private static final Logger LOG = Logger.getLogger(DefaultEventPublicationRegistry.class);
     private static final List<Status> MONITORED = List.of(Status.PUBLISHED, Status.PROCESSING, Status.RESUBMITTED);
     private static final List<Status> IN_FLIGHT = List.of(Status.RESUBMITTED, Status.PROCESSING);
@@ -83,6 +98,9 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     @Inject
     EventsConfig config;
 
+    @Inject
+    AbandonPolicies abandonPolicies;
+
     Clock clock = Clock.systemUTC();
     Optional<EventRedelivery> fixedRedelivery = Optional.empty();
 
@@ -98,11 +116,20 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
      */
     public DefaultEventPublicationRegistry(EventPublicationRepository repository, TransactionRunner transactions,
             EventsConfig config, Clock clock, EventRedelivery redelivery) {
+        this(repository, transactions, config, clock, redelivery, List.of());
+    }
+
+    /**
+     * A registry outside CDI with abandon policies, asked in the given order before the configured attempt limit.
+     */
+    public DefaultEventPublicationRegistry(EventPublicationRepository repository, TransactionRunner transactions,
+            EventsConfig config, Clock clock, EventRedelivery redelivery, List<AbandonPolicy> policies) {
         this.repository = repository;
         this.transactions = transactions;
         this.config = config;
         this.clock = clock;
         this.fixedRedelivery = Optional.of(redelivery);
+        this.abandonPolicies = new AbandonPolicies(policies, config.resubmission().abandonAfterAttempts());
     }
 
     /**
@@ -147,9 +174,15 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
         repository.markCompleted(publicationId, clock.instant());
     }
 
+    /**
+     * Marks the publication failed, or abandoned when the policies give up on it. Without a policy and without an
+     * attempt limit the publication is not read.
+     */
     @Override
     public void markFailed(UUID publicationId, Throwable failure) {
-        repository.markFailed(publicationId);
+        if (!abandonPolicies.isActive() || !abandonAfterFailure(publicationId)) {
+            repository.markFailed(publicationId);
+        }
     }
 
     @Override
@@ -182,6 +215,7 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
      */
     @Override
     public int resubmit(ResubmissionOptions options) {
+        Objects.requireNonNull(options, "options must not be null");
         requireBlockingAllowed();
         int inFlight = transactions.callInNewTransaction(
                 () -> IN_FLIGHT.stream().mapToInt(repository::countByStatus).sum());
@@ -233,12 +267,28 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     }
 
     /**
-     * @return the incomplete publications at the configured attempt limit, oldest first
+     * Applies the policy beans and the attempt limit to the publications that are not being delivered.
+     */
+    @Override
+    public int applyAbandonPolicy() {
+        return applyAbandonPolicies(abandonPolicies);
+    }
+
+    @Override
+    public int applyAbandonPolicy(AbandonPolicy policy) {
+        Objects.requireNonNull(policy, "policy must not be null");
+        return applyAbandonPolicies(abandonPolicies.withPolicy(policy));
+    }
+
+    /**
+     * @return the publications with status {@code ABANDONED} and the settled publications the policies give up on,
+     *         oldest first
      */
     public List<EventPublication> findAbandoned() {
         requireBlockingAllowed();
         List<EventPublication> abandoned = new ArrayList<>();
         forEachAbandonedPage(abandoned::addAll);
+        abandoned.sort(Comparator.comparing(EventPublication::getPublicationDate));
         return abandoned;
     }
 
@@ -248,11 +298,25 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
      * @return the number of deleted publications
      */
     public int deleteAbandoned(Predicate<EventPublication> filter) {
+        Objects.requireNonNull(filter, "filter must not be null");
         requireBlockingAllowed();
         AtomicInteger deleted = new AtomicInteger();
         forEachAbandonedPage(page -> deleted.addAndGet(
                 delete(page.stream().filter(filter).map(EventPublication::getIdentifier).toList())));
         return deleted.get();
+    }
+
+    /**
+     * Deletes the publications with status {@code ABANDONED} that were abandoned before {@code now - duration}. A
+     * failed publication that only counts as abandoned has no such date and stays.
+     *
+     * @return the number of deleted publications
+     */
+    public int deleteAbandonedOlderThan(Duration duration) {
+        Objects.requireNonNull(duration, "duration must not be null");
+        requireBlockingAllowed();
+        Instant cutoff = clock.instant().minus(duration);
+        return transactions.callInNewTransaction(() -> repository.deleteAbandonedPublicationsBefore(cutoff));
     }
 
     /**
@@ -294,8 +358,8 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
                     left.size() == SHUTDOWN_REPORT_SIZE ? "at least " + SHUTDOWN_REPORT_SIZE : left.size());
             for (int i = 0; i < left.size(); i++) {
                 TargetEventPublication publication = left.get(i);
-                LOG.infof("%s %s - %s", i + 1 == left.size() ? "└─" : "├─", publication.getEventType(),
-                        publication.getListenerId());
+                LOG.infof("%s %s - %s", i + 1 == left.size() ? "└─" : "├─",
+                        EventTypes.printable(publication.getEventType()), publication.getListenerId());
             }
         } catch (RuntimeException e) {
             LOG.warnf("Could not list the publications left unfinished at shutdown: %s", e.getMessage());
@@ -303,20 +367,122 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     }
 
     /**
-     * Reads the incomplete publications page by page and hands the abandoned ones of each page to the action, none
-     * without an attempt limit. Deleting from a page does not move the cursor, which is the last row read.
+     * Hands the abandoned publications to the action page by page: first those with status {@code ABANDONED}, then,
+     * when a policy or an attempt limit exists, the settled incomplete ones the policies give up on. Deleting from a
+     * page does not move the cursor, which is the last row read.
      */
     private void forEachAbandonedPage(Consumer<List<TargetEventPublication>> action) {
-        if (config.resubmission().abandonAfterAttempts().isEmpty()) {
-            return;
+        PageCriteria first = PageCriteria.first(EventPublicationRepository.FAR_FUTURE, config.republishBatchSize());
+        forEachPage(first, this::abandonedPage, action);
+        if (abandonPolicies.isActive()) {
+            Instant staleBefore = clock.instant().minus(staleClaimThreshold());
+            forEachPage(first, this::incompletePage, page -> action.accept(page.stream()
+                    .filter(publication -> isSettled(publication, staleBefore))
+                    .filter(abandonPolicies::shouldAbandon).toList()));
         }
-        PageCriteria criteria = PageCriteria.first(EventPublicationRepository.FAR_FUTURE, config.republishBatchSize());
+    }
+
+    private static void forEachPage(PageCriteria first, Function<PageCriteria, List<TargetEventPublication>> reader,
+            Consumer<List<TargetEventPublication>> action) {
+        PageCriteria criteria = first;
         List<TargetEventPublication> page;
         do {
-            page = incompletePage(criteria);
-            action.accept(page.stream().filter(this::isAbandoned).toList());
+            page = reader.apply(criteria);
+            action.accept(page);
             criteria = next(criteria, page);
         } while (page.size() == criteria.maxItems());
+    }
+
+    /**
+     * A publication is settled when nothing is delivering it: it failed, or it has been waiting, claimed or
+     * processing for longer than a resubmission waits before it takes a publication over, so its instance is gone.
+     * Only settled publications are abandoned or listed as abandoned, never one that is being delivered.
+     */
+    private static boolean isSettled(TargetEventPublication publication, Instant staleBefore) {
+        return publication.getStatus() == Status.FAILED || publication.getLastPublicationDate().isBefore(staleBefore);
+    }
+
+    private int applyAbandonPolicies(AbandonPolicies policies) {
+        requireBlockingAllowed();
+        if (!policies.isActive()) {
+            return 0;
+        }
+        Instant now = clock.instant();
+        Instant staleBefore = now.minus(staleClaimThreshold());
+        AtomicInteger abandoned = new AtomicInteger();
+        forEachPage(PageCriteria.first(EventPublicationRepository.FAR_FUTURE, config.republishBatchSize()),
+                this::incompletePage, page -> page.stream()
+                        .filter(publication -> isSettled(publication, staleBefore))
+                        .filter(policies::shouldAbandon)
+                        .filter(publication -> abandon(publication, now))
+                        .forEach(publication -> abandoned.incrementAndGet()));
+        if (abandoned.get() > 0) {
+            LOG.warnf("Abandoned %d event publication(s) the abandon policies or the abandon-after-attempts limit gave"
+                    + " up on", abandoned.get());
+        }
+        return abandoned.get();
+    }
+
+    /**
+     * Abandons a settled publication, guarded by the status it was read with, so that a publication another instance
+     * claimed, is delivering or completed in the meantime is left alone. A stale claimed or processing publication is
+     * taken over first, with the same conditional update a resubmission uses, and left failed when the store cannot
+     * record that it is abandoned, so that it does not look claimed.
+     */
+    private boolean abandon(TargetEventPublication publication, Instant now) {
+        UUID id = publication.getIdentifier();
+        Status status = publication.getStatus();
+        if (!EventPublicationRepository.STALEABLE.contains(status)) {
+            return markAbandoned(publication, now, status);
+        }
+        if (!claim(id, STALE_ONLY)) {
+            return false;
+        }
+        if (markAbandoned(publication, now, Status.RESUBMITTED)) {
+            return true;
+        }
+        transactions.callInNewTransaction(() -> {
+            repository.markFailed(id);
+            return null;
+        });
+        return false;
+    }
+
+    private boolean markAbandoned(TargetEventPublication publication, Instant now, Status expected) {
+        boolean abandoned = transactions.callInNewTransaction(
+                () -> repository.markAbandoned(publication.getIdentifier(), now, Optional.of(expected)));
+        if (abandoned) {
+            LOG.debugf(ABANDONED, publication.getIdentifier(), EventTypes.printable(publication.getEventType()),
+                    publication.getListenerId(), publication.getCompletionAttempts());
+        }
+        return abandoned;
+    }
+
+    /**
+     * Decides on a publication whose delivery just failed, in a transaction of its own, so that a store that cannot
+     * record the decision leaves the caller's transaction intact to mark the publication failed. The publication is
+     * only abandoned while it still is {@code PROCESSING}, the status its delivery gave it.
+     *
+     * @return whether the publication was abandoned, {@code false} when it must be marked failed
+     */
+    private boolean abandonAfterFailure(UUID id) {
+        try {
+            Optional<TargetEventPublication> abandoned = transactions
+                    .callInNewTransaction(() -> repository.findIncompletePublication(id)
+                            .filter(abandonPolicies::shouldAbandon)
+                            .filter(publication -> repository.markAbandoned(id, clock.instant(),
+                                    Optional.of(Status.PROCESSING))));
+            abandoned.ifPresent(DefaultEventPublicationRegistry::logAbandoned);
+            return abandoned.isPresent();
+        } catch (RuntimeException e) {
+            LOG.warnf(e, "Could not abandon event publication %s, marking it failed instead", id);
+            return false;
+        }
+    }
+
+    private static void logAbandoned(TargetEventPublication publication) {
+        LOG.warnf(ABANDONED, publication.getIdentifier(), EventTypes.printable(publication.getEventType()),
+                publication.getListenerId(), publication.getCompletionAttempts());
     }
 
     private int resubmitIncomplete(Instant publishedBefore, Predicate<EventPublication> filter) {
@@ -338,8 +504,8 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     /**
      * Claims the publication and hands it to its listener. A publication whose listener no longer exists is marked
      * failed, as in Spring Modulith. A publication that cannot be handed over, because its event cannot be read or the
-     * dispatcher refuses it, is marked failed with one more attempt, so that it is not left claimed and
-     * {@code abandon-after-attempts} eventually applies to it.
+     * dispatcher refuses it, is marked failed with one more attempt, or abandoned when the policies give up on it,
+     * so that it is not left claimed and {@code abandon-after-attempts} eventually applies to it.
      */
     private boolean resubmit(TargetEventPublication publication, Set<Status> eligible) {
         UUID id = publication.getIdentifier();
@@ -363,8 +529,20 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
         return false;
     }
 
+    /**
+     * With a policy or an attempt limit the attempt is committed first: the decision reads the publication in a
+     * transaction of its own, which must see the attempt and must not wait for a row this transaction changed.
+     */
     private void markFailedAfterAttempt(UUID id) {
         try {
+            if (abandonPolicies.isActive()) {
+                transactions.callInNewTransaction(() -> repository.markProcessing(id));
+                transactions.callInNewTransaction(() -> {
+                    markFailed(id, null);
+                    return null;
+                });
+                return;
+            }
             transactions.callInNewTransaction(() -> {
                 repository.markProcessing(id);
                 repository.markFailed(id);
@@ -418,10 +596,10 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
     }
 
     /**
-     * Abandoned publications and those of listeners another component delivers are left alone.
+     * Publications the policies give up on and those of listeners another component delivers are left alone.
      */
     private boolean isResubmittable(TargetEventPublication publication) {
-        return !isAbandoned(publication)
+        return !abandonPolicies.shouldAbandon(publication)
                 && exclusions.stream().noneMatch(exclusion -> exclusion.excludes(publication.getTargetIdentifier()));
     }
 
@@ -435,11 +613,6 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
         return staleness.processing().or(staleness::resubmitted).orElse(config.republishOlderThan());
     }
 
-    private boolean isAbandoned(TargetEventPublication publication) {
-        return config.resubmission().abandonAfterAttempts().stream()
-                .anyMatch(limit -> publication.getCompletionAttempts() >= limit);
-    }
-
     private Optional<Duration> threshold(Status status) {
         EventsConfig.Staleness staleness = config.staleness();
         return switch (status) {
@@ -451,6 +624,10 @@ public class DefaultEventPublicationRegistry implements EventPublicationRegistry
 
     private List<TargetEventPublication> incompletePage(PageCriteria criteria) {
         return transactions.callInNewTransaction(() -> repository.findIncompletePublications(criteria));
+    }
+
+    private List<TargetEventPublication> abandonedPage(PageCriteria criteria) {
+        return transactions.callInNewTransaction(() -> repository.findAbandonedPublications(criteria));
     }
 
     private List<TargetEventPublication> completedPage(PageCriteria criteria) {

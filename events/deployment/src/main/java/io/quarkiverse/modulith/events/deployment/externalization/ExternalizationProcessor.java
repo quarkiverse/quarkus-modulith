@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.Produces;
@@ -16,6 +17,7 @@ import jakarta.inject.Singleton;
 
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationTarget;
+import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.ClassType;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
@@ -34,11 +36,13 @@ import io.quarkiverse.modulith.events.externalization.impl.CompiledRoutingExpres
 import io.quarkiverse.modulith.events.externalization.impl.DefaultConfigurationCreator;
 import io.quarkiverse.modulith.events.externalization.impl.ExternalizationObservers;
 import io.quarkiverse.modulith.events.externalization.impl.ExternalizationRedeliveryCreator;
+import io.quarkiverse.modulith.events.externalization.impl.FanOutTransportCreator;
 import io.quarkiverse.modulith.events.externalization.impl.RoutingExpression;
 import io.quarkiverse.modulith.events.externalization.runtime.EventExternalizerModuleListener;
 import io.quarkiverse.modulith.events.externalization.runtime.ExternalizationPublications;
 import io.quarkiverse.modulith.events.externalization.runtime.ExternalizationRedeliveryDecorator;
 import io.quarkiverse.modulith.events.externalization.runtime.ExternalizationRuntimeConfig;
+import io.quarkiverse.modulith.events.externalization.runtime.FanOutTransport;
 import io.quarkiverse.modulith.events.externalization.runtime.JtaExternalizationTransactions;
 import io.quarkiverse.modulith.events.externalization.runtime.NoExternalizationTransactions;
 import io.quarkiverse.modulith.events.externalization.runtime.OutboxDrain;
@@ -60,6 +64,7 @@ import io.quarkus.arc.deployment.ObserverRegistrationPhaseBuildItem.ObserverConf
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem.ValidationErrorBuildItem;
+import io.quarkus.arc.processor.BeanInfo;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.GeneratedClassGizmoAdaptor;
@@ -96,6 +101,7 @@ class ExternalizationProcessor {
      */
     private static final DotName DEFAULT = DotName.createSimple(Default.class);
     private static final String REASON = "Quarkus Modulith event externalization";
+    private static final String ROUTING_ANNOTATIONS = "quarkus.modulith.events.externalization.routing-annotations";
 
     /**
      * A routing expression class is an application class exactly when its event type is, so that it shares the
@@ -164,7 +170,7 @@ class ExternalizationProcessor {
 
     @BuildStep
     ExternalizationExpressionsBuildItem externalizedTypes(ExternalizationBuildItem externalization,
-            CombinedIndexBuildItem index, ModuleModelBuildItem model,
+            ExternalizationBuildTimeConfig config, CombinedIndexBuildItem index, ModuleModelBuildItem model,
             BuildProducer<ExternalizedTypeBuildItem> types,
             BuildProducer<GeneratedClassBuildItem> generatedClasses,
             BuildProducer<GeneratedBeanBuildItem> generatedBeans,
@@ -174,42 +180,54 @@ class ExternalizationProcessor {
         if (!externalization.isActive()) {
             return new ExternalizationExpressionsBuildItem(Set.of(), Set.of());
         }
-        ExternalizedTypeScanner scanner = new ExternalizedTypeScanner(index.getIndex(), index.getComputingIndex());
+        ExternalizedTypeScanner scanner = new ExternalizedTypeScanner(index.getIndex(), index.getComputingIndex(),
+                routingAnnotations(config.routingAnnotations().orElse(List.of()), index.getComputingIndex()));
         Map<DotName, List<AnnotationInstance>> externalized = scanner.scan();
+        Map<DotName, List<AnnotationInstance>> routed = scanner.scanRoutingAnnotations();
         Optional<String> basePackage = Optional.ofNullable(model.getModel()).map(found -> found.basePackage());
         RoutingExpressionCompiler compiler = new RoutingExpressionCompiler(index.getComputingIndex(),
                 NamedBeans.scan(index.getIndex()),
                 new GeneratedClassGizmoAdaptor(generatedClasses, GENERATED_TO_EVENT_TYPE),
                 GeneratedClassGizmoAdaptor::isApplicationClass);
-        List<String> problems = new ArrayList<>();
-        List<CompiledExpression> compiled = new ArrayList<>();
-        Set<String> beanNames = new TreeSet<>();
+        ExpressionCompilation compilation = new ExpressionCompilation(compiler, index.getComputingIndex());
         externalized.forEach((type, annotations) -> {
             String declaration = ExternalizedTypeScanner.declaration(annotations);
             types.produce(new ExternalizedTypeBuildItem(type.toString(), declaration,
                     staticTarget(type.toString(), declaration, basePackage)));
-            hierarchy.produce(ReflectiveHierarchyBuildItem.builder(type).source(REASON).build());
-            for (String expression : expressions(ExternalizedTypeScanner.declarations(annotations))) {
-                try {
-                    ExpressionTemplate template = RoutingExpressionParser.parse(expression);
-                    beanNames.addAll(beanNames(template));
-                    String generated = compiler.compile(index.getComputingIndex().getClassByName(type), template);
-                    compiled.add(new CompiledExpression(type.toString(), expression, generated));
-                } catch (RoutingExpressionException e) {
-                    problems.add("@Externalized on " + type + ": " + e.getMessage());
-                }
-            }
+            compilation.compile(type, "@Externalized", ExternalizedTypeScanner.declarations(annotations));
         });
-        if (!problems.isEmpty()) {
-            throw new IllegalStateException("Invalid routing expressions:\n" + String.join("\n", problems));
+        routed.forEach((type, annotations) -> compilation.compile(type, "The routing annotation",
+                scanner.routingDeclarations(annotations)));
+        if (!compilation.problems().isEmpty()) {
+            throw new IllegalStateException("Invalid routing expressions:\n" + String.join("\n", compilation.problems()));
         }
-        generateExpressionTable(compiled, generatedBeans);
-        Set<String> calledBeans = new HashSet<>(beanNames);
+        Set<DotName> typeNames = new TreeSet<>(externalized.keySet());
+        typeNames.addAll(routed.keySet());
+        typeNames.forEach(type -> hierarchy.produce(ReflectiveHierarchyBuildItem.builder(type).source(REASON).build()));
+        generateExpressionTable(compilation.compiled(), generatedBeans);
+        Set<String> calledBeans = new HashSet<>(compilation.beanNames());
         unremovable.produce(new UnremovableBeanBuildItem(bean -> calledBeans.contains(bean.getName())));
         reflection.produce(ReflectiveClassBuildItem.builder(scanner.annotationTypes().stream()
                 .map(DotName::toString).toArray(String[]::new)).methods().reason(REASON).build());
-        return new ExternalizationExpressionsBuildItem(beanNames, Set.copyOf(externalized.keySet().stream()
-                .map(DotName::toString).toList()));
+        return new ExternalizationExpressionsBuildItem(compilation.beanNames(),
+                typeNames.stream().map(DotName::toString).collect(Collectors.toSet()));
+    }
+
+    /**
+     * @return the configured routing annotations
+     * @throws IllegalStateException if one of them is not an annotation type on the class path
+     */
+    static Set<DotName> routingAnnotations(List<String> configured, IndexView index) {
+        Set<DotName> annotations = new TreeSet<>();
+        for (String name : configured) {
+            DotName annotation = DotName.createSimple(name.trim());
+            if (!Optional.ofNullable(index.getClassByName(annotation)).filter(ClassInfo::isAnnotation).isPresent()) {
+                throw new IllegalStateException(ROUTING_ANNOTATIONS + " names " + name.trim()
+                        + ", which is not an annotation type on the class path");
+            }
+            annotations.add(annotation);
+        }
+        return annotations;
     }
 
     /**
@@ -242,22 +260,26 @@ class ExternalizationProcessor {
         return result;
     }
 
-    private static Set<String> beanNames(ExpressionTemplate template) {
+    static Set<String> beanNames(ExpressionTemplate template) {
         Set<String> names = new TreeSet<>();
         for (TemplateSegment segment : template.segments()) {
-            if (segment instanceof ChainSegment chain) {
-                collectBeanNames(chain.chain(), names);
+            if (segment instanceof ExpressionSegment part) {
+                collectBeanNames(part.expression(), names);
             }
         }
         return names;
     }
 
-    private static void collectBeanNames(ExpressionChain chain, Set<String> names) {
-        if (!chain.startsAtEvent()) {
-            names.add(chain.beanName());
-        }
-        for (ExpressionMember member : chain.members()) {
-            member.arguments().forEach(argument -> collectBeanNames(argument, names));
+    private static void collectBeanNames(ExpressionNode expression, Set<String> names) {
+        if (expression instanceof Concatenation concatenation) {
+            concatenation.operands().forEach(operand -> collectBeanNames(operand, names));
+        } else if (expression instanceof ExpressionChain chain) {
+            if (!chain.startsAtEvent()) {
+                names.add(chain.beanName());
+            }
+            for (ExpressionMember member : chain.members()) {
+                member.arguments().forEach(argument -> collectBeanNames(argument, names));
+            }
         }
     }
 
@@ -310,6 +332,39 @@ class ExternalizationProcessor {
     }
 
     /**
+     * Finds the transports events are sent through. With several, registers the {@link FanOutTransport} as the bean
+     * the externalizer injects, an alternative so that it wins against the beans it sends through, which are kept
+     * although nothing injects them anymore. It has the highest priority there is, so that no alternative of the
+     * application, which the transports were chosen among, ties with it.
+     */
+    @BuildStep
+    ExternalizationTransportBeansBuildItem transportBeans(ExternalizationBuildItem externalization,
+            BeanRegistrationPhaseBuildItem registration, BuildProducer<BeanConfiguratorBuildItem> configurators,
+            BuildProducer<UnremovableBeanBuildItem> unremovable) {
+        if (!externalization.isActive()) {
+            return new ExternalizationTransportBeansBuildItem(List.of());
+        }
+        List<BeanInfo> transports = TransportBeans
+                .resolve(registration.getBeanProcessor().getBeanDeployment().getBeanResolver());
+        List<String> beanClasses = transports.stream().map(bean -> bean.getBeanClass().toString()).toList();
+        if (transports.size() > 1) {
+            LOG.debugf("Events are externalized through %d transports: %s", transports.size(), beanClasses);
+            Set<String> identifiers = transports.stream().map(BeanInfo::getIdentifier).collect(Collectors.toSet());
+            unremovable.produce(new UnremovableBeanBuildItem(bean -> identifiers.contains(bean.getIdentifier())));
+            configurators.produce(new BeanConfiguratorBuildItem(registration.getContext()
+                    .configure(FanOutTransport.class)
+                    .types(EventExternalizationTransport.class)
+                    .scope(Singleton.class)
+                    .alternative(true)
+                    .priority(Integer.MAX_VALUE)
+                    .param(FanOutTransportCreator.TRANSPORTS,
+                            transports.stream().map(BeanInfo::getIdentifier).toArray(String[]::new))
+                    .creator(FanOutTransportCreator.class)));
+        }
+        return new ExternalizationTransportBeansBuildItem(beanClasses);
+    }
+
+    /**
      * @return whether the strategy of the mode stores event publications, which the registry resubmits through
      *         {@link EventRedelivery}
      */
@@ -337,6 +392,24 @@ class ExternalizationProcessor {
                         .map(point -> new EventInjectionPoint(point.getRequiredType(),
                                 point.getTargetBean().map(bean -> bean.getBeanClass().toString()).orElse("")))
                         .toList(), expressions.getExternalizedTypes()));
+    }
+
+    @BuildStep
+    ExternalizableEventTypesBuildItem externalizableTypes(ObservedEventTypesBuildItem observed,
+            ExternalizationExpressionsBuildItem expressions, BeanRegistrationPhaseBuildItem registration) {
+        return new ExternalizableEventTypesBuildItem(externalizableTypes(observed.getTypes(),
+                expressions.getExternalizedTypes(),
+                registration.getContext().beans().withBeanType(CONFIGURATION).isEmpty()));
+    }
+
+    /**
+     * @return the types the default configuration selects, which are the ones carrying a supported annotation. With a
+     *         configuration of the application any observed event may be externalized, so the observed types.
+     */
+    static Set<String> externalizableTypes(Set<DotName> observed, Set<String> externalized,
+            boolean defaultConfiguration) {
+        return defaultConfiguration ? externalized
+                : observed.stream().map(DotName::toString).collect(Collectors.toSet());
     }
 
     @BuildStep

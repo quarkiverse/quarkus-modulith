@@ -2,7 +2,7 @@
 
 include::./includes/attributes.adoc[]
 
-Besides Hibernate ORM (see xref:events.adoc[]), the event publication registry stores publications with plain JDBC on an Agroal datasource, in MongoDB and in Neo4j. Each store is an extension that provides the `EventPublicationRepository` bean and the capability `io.quarkiverse.modulith.events.repository`, so only one store can be added to an application. Every store keeps the tables, collections or nodes of the matching Spring Modulith 2.1.2 store, so an application can keep its data when it moves from Spring Modulith, and every store passes the contract tests of `quarkus-modulith-events-tck`.
+Besides Hibernate ORM (see xref:events.adoc[]), the event publication registry stores publications with plain JDBC on an Agroal datasource, in MongoDB and in Neo4j. Each store is an extension that provides the `EventPublicationRepository` bean and the capability `io.quarkiverse.modulith.events.repository`, so only one store can be added to an application. Every store keeps the tables, collections or nodes of the matching Spring Modulith 2.2.0 store, so an application can keep its data when it moves from Spring Modulith, and every store passes the contract tests of `quarkus-modulith-events-tck`.
 
 The registry settings shared by all stores (completion mode, resubmission, cleanup) are under `quarkus.modulith.events`. Each store owns its own prefix.
 
@@ -28,6 +28,8 @@ The registry settings shared by all stores (completion mode, resubmission, clean
 
 Completed publications are handled as `quarkus.modulith.events.completion-mode` (fixed at build time) says: `update` sets the completion date and keeps them, `delete` removes them, and `archive` moves them to the archive table, collection or label, where they are read and cleaned up from. Deleting publications by identifier deletes archived ones too.
 
+Abandoned publications (status `ABANDONED`, since 2.2.0, see xref:events.adoc#abandoning-publications[Abandoning publications]) follow the same mode: `update` keeps them with the instant they were abandoned as completion date, `delete` removes them, `archive` moves them to the archive. As in Spring Modulith 2.2, no query about completed publications returns, counts or deletes them, and no status update changes them. A completed publication is one with a completion date and the status `COMPLETED` or none in the JDBC and JPA stores, and one with a completion date that is not abandoned in MongoDB and Neo4j, whose older Spring Modulith versions completed a publication without changing its status. The Neo4j store counts a dated node without status as completed, which Spring Modulith 2.2's `status <> 'ABANDONED'` leaves out. The Neo4j store's `findByStatus` and `countByStatus` now take `COMPLETED` as every node with a completion date that is not abandoned, whatever its status property, and every incomplete status only among the nodes without completion date; 2.1 compared the effective status alone, without the completion date. Marking a publication abandoned is one conditional statement, with the status the caller expects as its condition. In `archive` mode the JDBC, JPA and Neo4j stores move the publication in one transaction; MongoDB, whose claims and status changes run outside the client session, marks the document, copies it to the archive and deletes it in three writes, each of which is safe to repeat, so a crash in between leaves an abandoned document in the publication collection that is no longer incomplete. The legacy JDBC structure has no status column and records no abandoned publications.
+
 Every store filters, orders and pages in the database: resubmission and the outbox drain read pages ordered by publication date, then identifier, and claiming a publication for a new delivery is one conditional update, so several instances never claim the same publication. Neo4j takes the node's write lock before checking the condition. A publication whose event type is no longer on the class path is still listed; reading its event fails with a message naming the publication and the type.
 
 == JDBC
@@ -51,7 +53,7 @@ Two table structures exist, the same as in Spring Modulith:
 
 === Creating the tables
 
-With `quarkus.modulith.events.jdbc.schema-initialization.enabled=true` the store creates the tables at startup, after Flyway or Liquibase migrated at startup and before the registry republishes outstanding publications. A table that exists, whatever its layout, is left as it is, including its indexes. Initialization is off by default, like in Spring Modulith.
+With `quarkus.modulith.events.jdbc.schema-initialization.enabled=true` the store creates the tables at startup, after Flyway or Liquibase migrated at startup and before the registry republishes outstanding publications. A table that exists, whatever its layout, is left as it is, including its indexes. Initialization is off by default. Spring Modulith's auto-configuration initializes the schema unless `spring.modulith.events.jdbc.schema-initialization.enabled` is `false` (its documented default is `true` since 2.1), so set the Quarkus property to `true` to get the tables an application moved from Spring Modulith relied on being created.
 
 The table definitions are Spring Modulith's, shipped on the class path for applications that manage the schema with Flyway or Liquibase:
 
@@ -152,14 +154,53 @@ include::includes/quarkus-modulith-events-neo4j.adoc[leveloffset=+2, opts=option
 [[rows-without-status]]
 == Rows without status
 
-Spring Modulith 1.x wrote publications without status, and a version 1 table migrated to the version 2 structure keeps them that way. The JDBC (version 2) and Neo4j stores give such a row one status everywhere: `COMPLETED` with a completion date, `FAILED` without. It reads as that status, and `findFailedPublications`, claims, `findByStatus`, `countByStatus` and the outbox drain's reads treat it as that status. This matches how Spring Modulith 2.1.2 resubmits these rows: its `findFailedPublications` returns them, its status updates accept them, and its staleness monitor, which watches `PUBLISHED`, `PROCESSING` and `RESUBMITTED`, leaves them alone. So `FailedEventPublications.resubmit(...)` delivers them again, as does every resubmission of incomplete publications. Spring Modulith's own getters report such a row as `PROCESSING` (JDBC) or `PUBLISHED` (Neo4j), a value nothing in it depends on. The contract `MissingStatusContract` of `quarkus-modulith-events-tck` checks the rule.
+Spring Modulith 1.x wrote publications without status, and a version 1 table migrated to the version 2 structure keeps them that way. The JDBC (version 2) and Neo4j stores give such a row one status everywhere: `COMPLETED` with a completion date, `FAILED` without. It reads as that status, and `findFailedPublications`, claims, `findByStatus`, `countByStatus` and the outbox drain's reads treat it as that status. This matches how Spring Modulith 2.2.0 resubmits these rows: its `findFailedPublications` returns them, its status updates accept them, and its staleness monitor, which watches `PUBLISHED`, `PROCESSING` and `RESUBMITTED`, leaves them alone. So `FailedEventPublications.resubmit(...)` delivers them again, as does every resubmission of incomplete publications. Spring Modulith's own getters report such a row as `PROCESSING` (JDBC) or `PUBLISHED` (Neo4j), a value nothing in it depends on. The contract `MissingStatusContract` of `quarkus-modulith-events-tck` checks the rule.
+
+[[unknown-status]]
+=== A status this version does not know
+
+A shared table can hold a status a newer version wrote. The JDBC, MongoDB and Neo4j stores read such a publication like one without status (`FAILED` without completion date, `COMPLETED` with one) and log one warning per unknown value, so one such row never fails the read of a page. Every condition evaluated in the database compares the stored text, so the registry of this version never claims, resubmits, marks stale or abandons it. The contract `UnknownStatusContract` of `quarkus-modulith-events-tck` checks the rule. Two limits: with a completion date such a row is neither completed nor incomplete in the JDBC store, whose completed queries want the status `COMPLETED` or none, so nothing here lists or purges it; and without one it reads as `FAILED`, so with a policy or a limit `AbandonedEventPublications` can list it and delete it on request. The JPA store maps the column to the enum: Hibernate ORM cannot read such a row, and the store fails that read with an `IllegalStateException` saying that a newer version shares the tables and that the application needs that version.
+
+[[upgrading-jpa-tables]]
+== Upgrading tables created before 2.2.0
+
+This concerns the JPA store only, and only tables that Hibernate ORM created (`quarkus.hibernate-orm.schema-management.strategy=create`, `drop-and-create` or `update`) for a version before 2.2.0. The JDBC schema files and Spring Modulith's tables keep the status as plain text and need nothing.
+
+Hibernate ORM limits an enum column to the values the enum had when it created the table, with a check constraint or a native enum type depending on the database, and no strategy alters the column afterwards, `update` included. Such a table rejects the status `ABANDONED`. The store finds out once. The first time it would write the status, it inserts a row with it, reads the row back and rolls the transaction back; reading it back also catches a MySQL or MariaDB outside strict mode, which stores an empty string without failing. A query about abandoned publications never writes to find out: the first one, typically the `modulith.event.publications` gauge, runs one query that compares the column with the status, in a transaction of its own, which only H2 refuses. When the table rejects the status, the store:
+
+* logs one warning naming the table,
+* records no abandoned publication: a publication the policies give up on stays `FAILED`, is still skipped by resubmission and still listed by `AbandonedEventPublications.findAll()`, as under 2.1.0,
+* returns nothing from the queries by status `ABANDONED`, and deletes nothing by abandonment date.
+
+Everything else works as before. Each of the two questions needs a second connection while the caller's transaction holds one, so the pool needs at least two.
+
+To store the status, widen the column of `event_publication`, and of `event_publication_archive` in `archive` mode, with your migration tool, then restart the application (the answer is remembered until then):
+
+[source,sql]
+----
+-- PostgreSQL: Hibernate ORM created a check constraint, named by the database
+ALTER TABLE event_publication
+  DROP CONSTRAINT event_publication_status_check,
+  ADD CONSTRAINT event_publication_status_check
+    CHECK (status IN ('ABANDONED', 'COMPLETED', 'FAILED', 'PROCESSING', 'PUBLISHED', 'RESUBMITTED'));
+
+-- MySQL and MariaDB: a native enum
+ALTER TABLE event_publication
+  MODIFY COLUMN status ENUM ('ABANDONED', 'COMPLETED', 'FAILED', 'PROCESSING', 'PUBLISHED', 'RESUBMITTED');
+
+-- H2: a native enum
+ALTER TABLE event_publication
+  ALTER COLUMN status SET DATA TYPE ENUM ('ABANDONED', 'COMPLETED', 'FAILED', 'PROCESSING', 'PUBLISHED', 'RESUBMITTED');
+----
+
+On other databases look up the check constraint on `status` in the catalog, drop it and add it again with the six values. The statements keep the column the way Hibernate ORM creates it for 2.2.0, so `schema-management.strategy=validate` keeps passing. Publications that stayed `FAILED` in the meantime get the status from `FailedEventPublications.applyAbandonPolicy()`.
 
 == Tested databases
 
 The contract of `quarkus-modulith-events-tck` runs in the build against:
 
-* JDBC: H2, HSQLDB, PostgreSQL 18.7, MySQL 8.4.13, MariaDB 11.8.9, SQL Server 2022 CU28 and Oracle Database Free 23.26.3 (lite), each with both table structures and in `update` and `archive` completion mode. On the version 1 structure the contract tests that need the status, attempts or resubmission columns are skipped.
-* MongoDB 7.0.48 as a replica set, with and without JTA transactions, in `update` and `archive` mode, with both identifier representations.
-* Neo4j 5.26.33 in `update` and `archive` mode.
+* JDBC: H2, HSQLDB, PostgreSQL 18.7, MySQL 8.4.13, MariaDB 11.8.9, SQL Server 2022 CU28 and Oracle Database Free 23.26.3 (lite), each with both table structures and in `update`, `delete` and `archive` completion mode. The contracts about abandoned publications run on the version 2 structure in the three modes. On the version 1 structure the contract tests that need the status, attempts or resubmission columns are skipped.
+* MongoDB 7.0.48 as a replica set, with and without JTA transactions, in `update` and `archive` mode, with both identifier representations; the contracts about abandoned publications in `update`, `delete` and `archive` mode.
+* Neo4j 5.26.33 in `update` and `archive` mode; the contracts about abandoned publications in `update`, `delete` and `archive` mode.
 
 The containers run the vendors' official images (Docker Official Images, `mcr.microsoft.com` and `container-registry.oracle.com`) with pinned tags.

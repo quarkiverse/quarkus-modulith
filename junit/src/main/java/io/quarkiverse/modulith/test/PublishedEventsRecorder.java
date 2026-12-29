@@ -2,6 +2,7 @@ package io.quarkiverse.modulith.test;
 
 import static java.util.Objects.isNull;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -9,6 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import jakarta.annotation.Priority;
 import jakarta.enterprise.event.Observes;
@@ -26,11 +29,13 @@ import io.quarkiverse.modulith.testing.ModuleTestRuntimeConfig;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
+import io.quarkus.runtime.StartupEvent;
 
 /**
- * Records the events of the application's base package while the application runs in test mode. Quarkus Modulith
- * registers this bean only in test mode, and only when {@code quarkus-modulith-junit} is on the class path, so the
- * production event path does not change.
+ * Records the events of the application's base package while the application runs in test mode, and those of Quarkus
+ * Modulith Moments and of the packages named by {@code quarkus.modulith.test.published-events-packages}. Quarkus
+ * Modulith registers this bean only in test mode, and only when {@code quarkus-modulith-junit} is on the class path,
+ * so the production event path does not change.
  * <p>
  * Events fired through CDI reach it through its observers, which run before any other observer. Every recorded event
  * goes to the application-wide list behind {@link PublishedEvents#current()}, to every registered test, and to the
@@ -47,10 +52,17 @@ class PublishedEventsRecorder implements PublishedEventsCapture {
      */
     static final int MAX_EVENTS = 10_000;
 
+    /**
+     * The package of the passage of time events of {@code quarkus-modulith-moments}, recorded by default.
+     */
+    static final String MOMENTS_PACKAGE = "io.quarkiverse.modulith.moments";
+
     private static final Logger LOG = Logger.getLogger(PublishedEventsRecorder.class);
 
     private final String prefix;
     private final BooleanSupplier threadBoundByDefault;
+    private final Supplier<List<String>> configuredPackages;
+    private volatile List<String> additionalPrefixes = prefixes(List.of());
     private final DefaultPublishedEvents all = new DefaultPublishedEvents();
     private final AtomicInteger recorded = new AtomicInteger();
     private final AtomicBoolean full = new AtomicBoolean();
@@ -63,19 +75,45 @@ class PublishedEventsRecorder implements PublishedEventsCapture {
      */
     @Inject
     PublishedEventsRecorder(ApplicationModules modules, Instance<ModuleTestRuntimeConfig> config) {
-        this(modules.getBasePackage(), () -> config.get().threadBoundPublishedEvents());
+        this(modules.getBasePackage(), () -> config.get().threadBoundPublishedEvents(),
+                () -> config.get().publishedEventsPackages().orElse(List.of()));
     }
 
     PublishedEventsRecorder(String basePackage, boolean threadBoundByDefault) {
-        this(basePackage, () -> threadBoundByDefault);
+        this(basePackage, threadBoundByDefault, List.of());
+    }
+
+    PublishedEventsRecorder(String basePackage, boolean threadBoundByDefault, List<String> configuredPackages) {
+        this(basePackage, () -> threadBoundByDefault, () -> configuredPackages);
     }
 
     /**
      * @param threadBoundByDefault {@code quarkus.modulith.test.thread-bound-published-events}
+     * @param configuredPackages {@code quarkus.modulith.test.published-events-packages}
      */
-    private PublishedEventsRecorder(String basePackage, BooleanSupplier threadBoundByDefault) {
+    private PublishedEventsRecorder(String basePackage, BooleanSupplier threadBoundByDefault,
+            Supplier<List<String>> configuredPackages) {
         this.prefix = basePackage.isEmpty() ? "" : basePackage + ".";
         this.threadBoundByDefault = threadBoundByDefault;
+        this.configuredPackages = configuredPackages;
+    }
+
+    /**
+     * Reads the additional packages when the application has started, which is when runtime configuration exists.
+     * Until then only the events of the base package and of Quarkus Modulith Moments are recorded.
+     */
+    void onStart(@Observes @Priority(Interceptor.Priority.PLATFORM_BEFORE) StartupEvent event) {
+        additionalPrefixes = prefixes(configuredPackages.get());
+    }
+
+    /**
+     * @return the prefixes of the class names in the Moments package and in the given packages, blank entries left
+     *         out
+     */
+    static List<String> prefixes(List<String> packages) {
+        return Stream.concat(Stream.of(MOMENTS_PACKAGE), packages.stream()).map(String::trim)
+                .map(it -> it.endsWith(".") ? it.substring(0, it.length() - 1) : it)
+                .filter(it -> !it.isEmpty()).map(it -> it + ".").distinct().toList();
     }
 
     /**
@@ -116,7 +154,8 @@ class PublishedEventsRecorder implements PublishedEventsCapture {
 
     @Override
     public void onPublished(Object event) {
-        if (!event.getClass().getName().startsWith(prefix)) {
+        String type = event.getClass().getName();
+        if (!type.startsWith(prefix) && additionalPrefixes.stream().noneMatch(type::startsWith)) {
             return;
         }
         record(event);

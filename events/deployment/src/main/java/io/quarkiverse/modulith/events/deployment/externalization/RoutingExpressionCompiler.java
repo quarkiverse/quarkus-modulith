@@ -27,6 +27,7 @@ import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
 import io.quarkus.gizmo.AssignableResultHandle;
+import io.quarkus.gizmo.BranchResult;
 import io.quarkus.gizmo.BytecodeCreator;
 import io.quarkus.gizmo.CatchBlockCreator;
 import io.quarkus.gizmo.ClassCreator;
@@ -41,7 +42,8 @@ import io.quarkus.gizmo.TryBlock;
  * Compiles a parsed routing expression into a class implementing {@link RoutingExpression} for one event type. The
  * generated code calls the accessors and bean methods directly, without reflection. Members are resolved and checked
  * at build time, so a typo fails the build. A {@code null} value in the middle of a chain fails the evaluation with an
- * {@link IllegalStateException} naming the expression and the member, and the handle of a named bean is closed even
+ * {@link IllegalStateException} naming the expression and the member, unless the next member is reached with the safe
+ * navigation operator {@code ?.}, and the handle of a named bean is closed even
  * when the chain fails, so a {@code @Dependent} bean is always destroyed.
  */
 final class RoutingExpressionCompiler {
@@ -49,6 +51,11 @@ final class RoutingExpressionCompiler {
     static final String SUFFIX = "$$ModulithRouting";
     private static final DotName OBJECT = DotName.createSimple(Object.class);
     private static final DotName STRING = DotName.createSimple(String.class);
+    private static final Type TEXT = ClassType.create(STRING);
+    private static final MethodDescriptor APPEND = MethodDescriptor.ofMethod(StringBuilder.class, "append",
+            StringBuilder.class, String.class);
+    private static final MethodDescriptor TO_STRING = MethodDescriptor.ofMethod(StringBuilder.class, "toString",
+            String.class);
 
     private final IndexView index;
     private final Map<String, Type> namedBeans;
@@ -93,23 +100,58 @@ final class RoutingExpressionCompiler {
             TypedHandle event = new TypedHandle(method.checkCast(method.getMethodParam(0), className(eventType)),
                     ClassType.create(eventType.name()));
             List<TemplateSegment> segments = template.segments();
-            if (segments.size() == 1 && segments.get(0) instanceof ChainSegment chain) {
-                method.returnValue(toText(method, evaluate(method, event, chain.chain(), context), null));
+            if (segments.size() == 1 && segments.get(0) instanceof ExpressionSegment single) {
+                method.returnValue(toText(method, evaluate(method, event, single.expression(), context), null));
             } else {
                 ResultHandle builder = method.newInstance(MethodDescriptor.ofConstructor(StringBuilder.class));
                 for (TemplateSegment segment : segments) {
-                    ResultHandle text = segment instanceof ChainSegment chain
-                            ? toText(method, evaluate(method, event, chain.chain(), context), "")
+                    ResultHandle text = segment instanceof ExpressionSegment part
+                            ? toText(method, evaluate(method, event, part.expression(), context), "")
                             : method.load(((LiteralSegment) segment).text());
-                    method.invokeVirtualMethod(MethodDescriptor.ofMethod(StringBuilder.class, "append",
-                            StringBuilder.class, String.class), builder, text);
+                    method.invokeVirtualMethod(APPEND, builder, text);
                 }
-                method.returnValue(method.invokeVirtualMethod(
-                        MethodDescriptor.ofMethod(StringBuilder.class, "toString", String.class), builder));
+                method.returnValue(method.invokeVirtualMethod(TO_STRING, builder));
             }
         }
         generated.forEach(output::write);
         return className;
+    }
+
+    private TypedHandle evaluate(BytecodeCreator code, TypedHandle event, ExpressionNode expression,
+            CompilationContext context) {
+        if (expression instanceof TextLiteral literal) {
+            return new TypedHandle(code.load(literal.text()), TEXT);
+        }
+        if (expression instanceof Concatenation concatenation) {
+            return concatenate(code, event, concatenation, context);
+        }
+        return evaluate(code, event, (ExpressionChain) expression, context);
+    }
+
+    /**
+     * Joins the values into one text, like the Spring Expression Language when one side of {@code +} is a text: a
+     * {@code null} value reads {@code null}. Adding numbers is not supported, so one of the first two values must be
+     * a text, which makes every {@code +} that follows a concatenation too.
+     */
+    private TypedHandle concatenate(BytecodeCreator code, TypedHandle event, Concatenation concatenation,
+            CompilationContext context) {
+        List<TypedHandle> values = new ArrayList<>();
+        for (ExpressionNode operand : concatenation.operands()) {
+            values.add(evaluate(code, event, operand, context));
+        }
+        if (!isText(values.get(0).type()) && !isText(values.get(1).type())) {
+            throw context.error("+ only joins texts, but neither of its first two values is a String: " + values.get(0)
+                    .type() + " and " + values.get(1).type());
+        }
+        ResultHandle builder = code.newInstance(MethodDescriptor.ofConstructor(StringBuilder.class));
+        for (TypedHandle value : values) {
+            code.invokeVirtualMethod(APPEND, builder, toText(code, value, "null"));
+        }
+        return new TypedHandle(code.invokeVirtualMethod(TO_STRING, builder), TEXT);
+    }
+
+    private static boolean isText(Type type) {
+        return type.kind() != Type.Kind.PRIMITIVE && erasure(type).equals(STRING);
     }
 
     private TypedHandle evaluate(BytecodeCreator code, TypedHandle event, ExpressionChain chain,
@@ -149,18 +191,57 @@ final class RoutingExpressionCompiler {
         TypedHandle current = start;
         String path = root;
         for (ExpressionMember member : chain.members()) {
-            if (!path.equals(root) && current.type().kind() != Type.Kind.PRIMITIVE) {
-                code.ifNull(current.handle()).trueBranch().throwException(IllegalStateException.class,
-                        context.nullValue(path));
+            boolean nullable = !path.equals(root) && current.type().kind() != Type.Kind.PRIMITIVE;
+            if (nullable && member.nullSafe()) {
+                current = accessSafely(code, event, current, member, context);
+            } else {
+                if (nullable) {
+                    code.ifNull(current.handle()).trueBranch().throwException(IllegalStateException.class,
+                            context.nullValue(path));
+                }
+                current = access(code, current, member, arguments(code, event, member, context), context);
             }
-            List<TypedHandle> arguments = new ArrayList<>();
-            for (ExpressionChain argument : member.arguments()) {
-                arguments.add(evaluate(code, event, argument, context));
-            }
-            current = access(code, current, member, arguments, context);
-            path = path + "." + member.name() + (member.call() ? "()" : "");
+            path = path + (member.nullSafe() ? "?." : ".") + member.name() + (member.call() ? "()" : "");
         }
         return current;
+    }
+
+    private List<TypedHandle> arguments(BytecodeCreator code, TypedHandle event, ExpressionMember member,
+            CompilationContext context) {
+        List<TypedHandle> arguments = new ArrayList<>();
+        for (ExpressionNode argument : member.arguments()) {
+            arguments.add(evaluate(code, event, argument, context));
+        }
+        return arguments;
+    }
+
+    /**
+     * Accesses a member reached with the safe navigation operator: {@code null} when the value it is accessed on is
+     * {@code null}, in which case its arguments are not evaluated either. A primitive value is boxed, since the
+     * result may be {@code null}.
+     */
+    private TypedHandle accessSafely(BytecodeCreator code, TypedHandle event, TypedHandle target,
+            ExpressionMember member, CompilationContext context) {
+        BranchResult missing = code.ifNull(target.handle());
+        BytecodeCreator present = missing.falseBranch();
+        TypedHandle value = boxed(present,
+                access(present, target, member, arguments(present, event, member, context), context));
+        AssignableResultHandle result = code.createVariable(descriptor(value.type()));
+        present.assign(result, value.handle());
+        BytecodeCreator absent = missing.trueBranch();
+        absent.assign(result, absent.loadNull());
+        return new TypedHandle(result, value.type());
+    }
+
+    private static TypedHandle boxed(BytecodeCreator code, TypedHandle value) {
+        if (value.type().kind() != Type.Kind.PRIMITIVE) {
+            return value;
+        }
+        ClassType wrapper = PrimitiveType.box(value.type().asPrimitiveType());
+        String wrapperName = wrapper.name().toString();
+        return new TypedHandle(code.invokeStaticMethod(
+                MethodDescriptor.ofMethod(wrapperName, "valueOf", wrapperName, descriptor(value.type())),
+                value.handle()), wrapper);
     }
 
     private TypedHandle access(BytecodeCreator method, TypedHandle target, ExpressionMember member,
@@ -188,6 +269,9 @@ final class RoutingExpressionCompiler {
     private TypedHandle invoke(BytecodeCreator method, TypedHandle target, ClassInfo owner, MethodInfo found,
             List<TypedHandle> arguments, CompilationContext context) {
         context.checkAccessible(found.declaringClass(), found.flags(), found.name() + "()");
+        if (found.returnType().kind() == Type.Kind.VOID) {
+            throw context.error(found.declaringClass().name() + "." + found.name() + "() returns nothing");
+        }
         String[] parameters = found.parameterTypes().stream().map(RoutingExpressionCompiler::descriptor)
                 .toArray(String[]::new);
         MethodDescriptor descriptor = MethodDescriptor.ofMethod(className(owner), found.name(),

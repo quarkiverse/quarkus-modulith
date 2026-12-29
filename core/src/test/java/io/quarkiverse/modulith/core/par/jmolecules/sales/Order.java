@@ -11,4 +11,20 @@ public class Order {
     public OrderCreated create() {
         return OrderCreated.of(this);
     }
+
+    public OrderPaid pay() {
+        return new OrderPaid();
+    }
+
+    public OrderCancelled cancel() {
+        return new OrderCancelled();
+    }
+
+    public OrderArchived archive() {
+        return new OrderArchived();
+    }
+
+    public OrderRefunded refund() {
+        return new OrderRefunded();
+    }
 }

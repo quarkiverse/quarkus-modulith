@@ -1,0 +1,1650 @@
+= Spring Modulith parity
+
+include::./includes/attributes.adoc[]
+
+This page lists every feature of Spring Modulith and says where Quarkus Modulith stands on it. xref:spring-modulith.adoc[] shows how to move an application over; this page is the inventory behind it.
+
+== Compared version
+
+Quarkus Modulith 2.2 is compared with *Spring Modulith 2.2.0*, which builds on Spring Boot 4.2.0, ArchUnit 1.5.1 and jMolecules 2025.0.2. The fixes of Spring Modulith 2.1.3 are part of 2.2.0 and are listed with both issue numbers where they have two.
+
+The module model, the documenter and the span names are not compared by reading: `SpringModulithParityTest`, `SourceFactoryParityTest`, `SpringParityTest` (documenter) and `SpringParameterTypesParityTest` run Spring Modulith 2.2.0 in test scope on the same fixtures and compare the results.
+
+Changes that exist only on Spring Modulith's main branch are not ported until they are released:
+
+[cols="1,4"]
+|===
+|Issue |Change
+
+|GH-2021
+|`TimeMachine.skipBy` and `skipTo`, which move the time without publishing events
+
+|GH-2044
+|Technical verifications aligned with application module boundaries
+
+|GH-2030
+|Release in-progress publications if the publishing transaction does not commit
+
+|GH-2026
+|Avoid a `NullPointerException` in the main application class detection of `ModuleTestExecution`
+
+|GH-2043
+|Upgrade to jMolecules 2026.0.0
+|===
+
+== Status vocabulary
+
+implemented:: The code and a test exist. _Evidence_ names the main class and a test class.
+implemented, differs:: As above, with a difference an application can notice. The row says which.
+planned for 3.0:: Needs a change that breaks the public API or a default, so it waits for the next major version. The row says which.
+out of scope:: Not ported, with the technical reason.
+upstream unreleased:: Exists only on Spring Modulith's main branch, see above.
+
+_Since_ is the Quarkus Modulith version on the Quarkus 4 line. Everything marked 2.0 is also in 1.0 on the Quarkus 3.40 line.
+
+== Feature inventory
+
+=== Core and module detection
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|Modules are the direct sub-packages of the base package
+|1.0
+|implemented
+|2.0
+|`ModelAnalyzer` / `SpringModulithParityTest` (fixture `simple`)
+
+|`@Modulith`, `@Modulithic` (`systemName`, `sharedModules`, `useFullyQualifiedModuleNames`, `additionalPackages`)
+|1.0
+|implemented, differs: Spring Modulith's own types since 2.1; `@SpringBootApplication` on `@Modulith` is ignored
+|2.0
+|`ModelProcessor` / `SpringAnnotationsBuildTest`, `SpringModulithParityTest` (fixtures `boot`, `bootfqn`, `shared`, `fqn`)
+
+|`@ApplicationModule` (`id`, `displayName`, `allowedDependencies`, `type`)
+|1.0; `type` and open modules 1.2 (GH-284)
+|implemented
+|2.0
+|`ApplicationModule` / `SpringModulithParityTest` (fixtures `advanced`, `explicit`, `open`)
+
+|Nested modules
+|1.3 (GH-578); named interfaces do not leak into parents 2.0 (GH-1279)
+|implemented
+|2.0
+|`ModelAnalyzer` / `SpringModulithParityTest` (fixture `nested`)
+
+|`@PackageInfo`
+|1.2
+|implemented
+|2.0
+|`JavaPackage` / `PackagesTest`
+
+|`spring.modulith.detection-strategy`: `direct-subpackages`, `explicitly-annotated`, a class name
+|1.3 (GH-652)
+|implemented
+|2.0
+|`ModelProcessor` / `ExplicitlyAnnotatedConfigTest`, `CustomStrategyConfigTest`
+
+|`explicitly-annotated` with jMolecules `@Module`
+|1.3
+|implemented
+|2.0, tested since 2.2
+|`ModelAnalyzer` / `ExplicitlyAnnotatedJMoleculesConfigTest`
+
+|`ApplicationModuleDetectionStrategy` with a `detectNamedInterfaces` override
+|1.0; override 2.0
+|implemented, differs: registered in `META-INF/services`, takes `JavaPackage` of Quarkus Modulith
+|2.0, tested since 2.2
+|`ApplicationModuleDetectionStrategy` / `ArrangedNamedInterfacesConfigTest`, `SpringModulithParityTest` (fixture `arranged`)
+
+|`ApplicationModuleSourceFactory`
+|1.3
+|implemented, differs: registered in `META-INF/services`
+|2.0
+|`ApplicationModuleSourceFactory` / `SourceFactoryParityTest`
+
+|`ApplicationModulesFactory`
+|1.2
+|implemented, differs: registered in `META-INF/services`. Since 2.2 it builds the model of every build that has a `@Modulith` type, as Spring Modulith's runtime bootstrap and `ModuleTestExecution` do
+|2.0, every build since 2.2
+|`ModelProcessor` / `RegisteredFactoryModelTest`, `RegisteredModulesFactoryTest`
+
+|Modules spread over several application archives
+|1.0
+|implemented
+|2.0, tested since 2.2
+|`ModelProcessor` / `MultiArchiveModelTest`
+
+|`ApplicationModules.of(Class)` and `of(String)` in a plain test
+|1.0
+|implemented, differs: reads class files with ASM (`org.ow2.asm:asm` in test scope) instead of ArchUnit; the model returns `JavaType` instead of `JavaClass`
+|2.0
+|`ApplicationModules` / `ShopModelTest`, `SpringModulithParityTest`
+
+|`ApplicationModule.getBasePackage()`, `getNamedInterfaces()`, `getPublishedEvents()`, `getBootstrapDependencies()`, `getInternalTypes()` with Spring Modulith's return types
+|1.0
+|planned for 3.0: the frozen methods return other types; the Spring variants exist as `getJavaPackage()`, `getNamedInterfaceDetails()`, `getPublishedEventTypes()`
+|–
+|`ApplicationModule` / `ModelLookupTest`
+
+|`JavaPackage.findAnnotation(Class)`, `ModulithMetadata.of(String)`, `DependencyType.allBut(Collection)` and `allBut(Stream)`
+|1.x
+|implemented, differs: `findAnnotation` returns meta-annotation attributes as declared, without attribute aliasing; `allBut(DependencyType...)` returns a `Set`
+|2.2
+|`JavaPackage`, `ModulithMetadata`, `DependencyType` / `PackagesTest`, `EqualityTest`, `ValueTypesTest`
+
+|Event types with `@DomainEvent` on a supertype are published events
+|2.2 (GH-1118), 2.1.2 (GH-1877)
+|implemented
+|2.0
+|`EventAnalysis` / `SpringModulithParityTest` (fixture `jmolecules`)
+
+|Types of `catch` clauses count as dependencies
+|2.2 (ArchUnit 1.5.1)
+|implemented
+|2.2
+|`ScanningMethodVisitor` / `SpringModulithParityTest`
+
+|`Predicate` instead of ArchUnit's `DescribedPredicate` in internal type filters
+|2.2 (GH-1876)
+|out of scope: an internal refactoring of Spring Modulith; the public `NamedInterface.of` overloads it enabled are listed under named interfaces
+|–
+|–
+
+|Warning "No application modules detected!"
+|2.x
+|implemented
+|2.2
+|`ModelProcessor` / `NoModulesWarningTest`
+|===
+
+=== Verification
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`ApplicationModules.verify()` and `detectViolations()`: cycles, non-exposed types, allowed dependencies, nested module access
+|1.0
+|implemented, differs: also runs in the build and fails it (`quarkus.modulith.verification.mode`); cycles are reported once per cycle
+|2.0
+|`ModuleVerifier` / `ModuleVerifierTest`, `CycleFailsBuildTest`, `SpringModulithParityTest` (fixture `cycle`)
+
+|Violation messages
+|1.0; non-exposed types in allowed modules clarified in 2.2 (GH-1778), 2.1.2 (GH-1827)
+|implemented
+|2.0
+|`ModuleVerifier` / `SpringModulithParityTest` (compares the violations of every fixture)
+
+|`module::*` and `module::**` in `allowedDependencies`, expanded into one allowed dependency per named interface
+|2.2 (GH-1924)
+|implemented, differs: `AllowedDependency.getTargetNamedInterface()` stays an `Optional`
+|`::**` 2.0, expansion 2.2
+|`AllowedDependency` / `ModuleVerifierTest`, `SpringModulithParityTest` (fixture `wildcards`)
+
+|Shared modules do not list themselves as allowed dependencies
+|2.2 (GH-1927), 2.1.2 (GH-1932)
+|implemented
+|2.0
+|`ApplicationModule` / `SpringModulithParityTest` (fixture `shared`)
+
+|Field injection of beans of other modules is a violation
+|1.0
+|implemented, differs: allowed by default; `quarkus.modulith.verification.allow-field-injection=false` gives Spring Modulith's rule
+|2.0
+|`ModuleVerifier` / `ModuleVerifierTest`, `RootsAndRulesConfigTest`
+
+|`VerificationOptions` with additional ArchUnit rules
+|1.4
+|implemented, differs: plus `ModulithRule` for rules over the model and `quarkus.modulith.verification.additional-rules`
+|2.0
+|`VerificationOptions` / `ArchUnitIntegrationTest`, `RootsAndRulesConfigTest`
+
+|jMolecules DDD, hexagonal, layered and onion rules
+|1.0
+|implemented
+|2.0
+|`RuleSupport` / `JMoleculesRulesConfigTest`, `JMoleculesRulesDisabledTest`
+
+|`spring.modulith.runtime.verification-enabled` (verify at startup)
+|2.0 (GH-1287)
+|implemented, differs: verification runs at build time; `ApplicationModules.verify()` also works at runtime and in a native executable
+|2.0
+|`ModelProcessor` / `ViolatingModuleFailsBuildTest`, `RuntimeResourceIT`
+
+|Technical verifications aligned with module boundaries
+|main (GH-2044)
+|upstream unreleased
+|–
+|–
+|===
+
+=== Named interfaces
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`@NamedInterface` on packages and types (`value`, `name`)
+|1.0
+|implemented
+|2.0
+|`NamedInterfaces` / `SpringModulithParityTest` (fixture `interfaces`)
+
+|`@NamedInterface(propagate = true)` and propagation through public signatures
+|2.0 (GH-1264)
+|implemented
+|2.0
+|`NamedInterfaces` / `SpringModulithParityTest` (fixture `propagate`)
+
+|`NamedInterface.of(String, Collection, Predicate)`, `of(String, JavaPackage, Predicate)`, `NamedInterfaces.and(NamedInterface...)`
+|2.2 (GH-1839)
+|implemented, differs: the collection holds `JavaType`, where Spring Modulith takes ArchUnit's `JavaClass`
+|2.2
+|`NamedInterface`, `NamedInterfaces` / `PackagesTest`
+
+|`NamedInterfaces` and `EventType` compare by value
+|2.2
+|implemented
+|2.2
+|`NamedInterfaces` / `EqualityTest`
+|===
+
+=== Runtime
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`ApplicationModulesRuntime`, `ApplicationRuntime`
+|1.0
+|implemented, differs: the model is decoded from a resource written by the build, nothing is scanned at startup
+|2.0
+|`ApplicationModulesRuntime` / `ApplicationModulesRuntimeTest`, `ApplicationModulesRuntimeProducerTest`
+
+|`ApplicationModulesRuntime(Supplier<ApplicationModules>, ApplicationRuntime)`
+|1.x
+|implemented
+|2.2
+|`ApplicationModulesRuntime` / `ApplicationModulesRuntimeTest`
+
+|`ApplicationModuleIdentifiers` bean, in dependency order
+|1.4
+|implemented
+|2.2
+|`RecordedModuleIdentifiers` / `ModuleIdentifiersBeanTest`, `ModuleIdentifiersOrderTest`
+
+|`ApplicationModuleInitializer` beans run in module dependency order at startup
+|1.0
+|implemented, differs: ordered at build time
+|2.0; Spring Modulith's interface since 2.1
+|`InitializerProcessor`, `ModuleInitializerInvoker` / `InitializersTest`, `SpringInitializersTest`
+
+|`ApplicationModulesExporter` and `META-INF/spring-modulith/application-modules.json`
+|1.0
+|implemented, differs: written to `META-INF/quarkus-modulith/application-modules.json`, only with `quarkus.modulith.export.enabled=true`
+|2.0
+|`ApplicationModulesExporter` / `JsonTest`, `SpringModulithParityTest` (compares `allowedDependencies`)
+
+|Initializers in the exported module metadata
+|2.2 (GH-1864), 2.1.2 (GH-1869)
+|implemented: `toFullJson()` lists the initializers of each module
+|2.0
+|`ApplicationModulesExporter` / `ApplicationModulesJsonTest`
+
+|Spring AOT contribution of the module metadata
+|1.x
+|out of scope: Quarkus builds the model during augmentation for the JVM and native alike
+|–
+|–
+|===
+
+=== Events and the event publication registry
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`@ApplicationModuleListener` (`id`, `condition`, `propagation`, `readOnlyTransaction`), composed annotations
+|1.0
+|implemented, differs: Quarkus Modulith's own annotation (Spring's needs Spring Framework at runtime); `condition` is compiled at build time, not evaluated as SpEL
+|2.0
+|`ListenerProcessor`, `ModuleEventDispatcher` / `ModuleListenerTest`, `ListenerConditionTest`, `ListenerPropagationTest`, `ComposedListenerTest`
+
+|`@TransactionalEventListener` methods go through the registry
+|1.0
+|implemented, differs: CDI observers with `TransactionPhase.AFTER_SUCCESS`
+|2.0
+|`ListenerProcessor` / `TransactionalObserverRoutingTest`
+
+|`spring.modulith.events.registry-trigger-annotation`
+|2.1 (GH-1630); also honoured for completion 2.2 (GH-1903), 2.1.2 (GH-1915)
+|implemented
+|2.0
+|`ListenerProcessor` / `RegistryTriggerAnnotationTest`
+
+|Listeners returning `CompletableFuture`: the publication completes when the result does
+|1.1
+|implemented, differs: also `CompletionStage` and Mutiny `Uni`; a returned value is not published as an event
+|2.2
+|`ListenerResults` / `ListenerResultCompletionTest`, `FutureListenerTest`
+
+|Publication lifecycle `PUBLISHED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RESUBMITTED`
+|2.0
+|implemented, differs: completion attempts count deliveries, and a resubmission claims only `PUBLISHED` or `FAILED` publications, or stale ones
+|2.0
+|`DefaultEventPublicationRegistry` / `DefaultEventPublicationRegistryTest`, `EventPublicationRepositoryContract`
+
+|`ABANDONED` status and `EventPublication.Status.isTerminal()`
+|2.2 (GH-1764)
+|implemented, differs: what happens to an abandoned publication follows the completion mode (`update` keeps the row, `delete` removes it, `archive` moves it), as in Spring Modulith; the outbox drain of event externalization marks a publication the policies give up on `ABANDONED` too
+|2.2
+|`EventPublication`, `DefaultEventPublicationRegistry` / `RegistryAbandonmentTest`, `AbandonedPublicationsContract`
+
+|`AbandonPolicy` (`ABANDON`, `RETAIN`, `DEFAULT`), asked when a delivery fails
+|2.2 (GH-1764)
+|implemented, differs: CDI beans ordered by `@Priority`; a policy that throws retains the publication
+|2.2
+|`AbandonPolicy`, `AbandonPolicies` / `AbandonPoliciesTest`, `AbandonPolicyBeansTest`
+
+|`FailedEventPublications.applyAbandonPolicy()` and `applyAbandonPolicy(AbandonPolicy)`
+|2.2 (GH-1764)
+|implemented, differs: also covers deliveries left stale by an instance that is gone, and returns the number abandoned
+|2.2
+|`DefaultEventPublicationRegistry` / `RegistryAbandonmentTest`, `PublicationApiDefaultsTest`
+
+|`AbandonedEventPublications`: `findAll()`, `deletePublications(Predicate)`, `deletePublicationsOlderThan(Duration)`
+|2.2 (GH-1764)
+|implemented, differs: also lists failed publications at the limit whose status could not be set (written by 2.1.0, legacy JDBC structure, JPA tables created before 2.2.0)
+|2.0; `deletePublicationsOlderThan` 2.2
+|`DefaultAbandonedEventPublications` / `RegistryAbandonmentTest`, `AbandonedPublicationsContract`
+
+|`spring.modulith.events.resubmission.abandon-after-attempts`, `-1` disables
+|2.2 (GH-1764)
+|implemented, differs: unset by default, which means never, like `-1`; `0` and values below `-1` fail the startup
+|2.0; `-1` 2.2
+|`AbandonPolicies` / `NegativeAbandonAfterAttemptsTest`, `ZeroAbandonAfterAttemptsTest`, `NoAbandonedPublicationsTest`
+
+|Completion inside the listener's transaction (`spring.modulith.events.completion=in-listener`)
+|2.2, default changed (GH-1961)
+|implemented, differs: the property is `quarkus.modulith.listeners.completion-timing`
+|2.0
+|`ModuleEventDispatcher` / `ModuleEventDispatcherTest`, `RollbackOnlyListenerTest`
+
+|Completion modes `update`, `delete`, `archive`
+|1.3 (GH-806)
+|implemented, differs: fixed at build time; in `archive` mode `CompletedEventPublications.deletePublications(Predicate)` deletes from the archive
+|2.0
+|`EventsFixedConfig` / `CompletionModeContract`, `DeleteCompletionModeContract`, `ArchiveCompletionModeContract`
+
+|`IncompleteEventPublications`, `CompletedEventPublications`
+|1.1 (GH-294); `IncompleteEventPublications` deprecated for removal in 2.2
+|implemented, differs: `IncompleteEventPublications` is deprecated since 2.2.0, not marked for removal
+|2.0
+|`DefaultEventPublicationRegistry` / `DefaultEventPublicationRegistryTest`, `EventPublicationRegistryTest`
+
+|`FailedEventPublications.resubmit(ResubmissionOptions)`
+|2.0
+|implemented, differs: `maxInFlight` counts `RESUBMITTED` and `PROCESSING`, Spring Modulith counts `RESUBMITTED`
+|2.0
+|`DefaultEventPublicationRegistry` / `DefaultEventPublicationRegistryTest`
+
+|`spring.modulith.events.republish-outstanding-events-on-restart`
+|1.0 (GH-240)
+|implemented, differs: resubmits in the background, page by page; plus `republish-interval`, `republish-older-than`, `republish-batch-size`
+|2.0
+|`EventPublicationJobs` / `RestartRedeliveryTest`, `PeriodicRepublicationTest`
+
+|Staleness monitor (`spring.modulith.events.staleness.*`)
+|2.0
+|implemented
+|2.0
+|`EventPublicationJobs` / `EventPublicationJobsTest`, `EventPublicationRepositoryContract`
+
+|Staleness compares with the resubmission date before the publication date
+|2.2 (GH-1836), 2.1.2 (GH-1837)
+|implemented
+|2.0
+|`EventPublicationRepository` / `EventPublicationRepositoryContract.marksStalePublicationsOfAStatusFailedByTheirLastPublicationDate`
+
+|A status without a staleness threshold is not monitored
+|2.2 (GH-1917), 2.1.2 (GH-1918)
+|implemented
+|2.0
+|`EventPublicationJobs` / `EventPublicationJobsTest`
+
+|Completed publications are not resubmitted or marked failed
+|2.2 (GH-1925), 2.1.2 (GH-1935)
+|implemented
+|2.0
+|`EventPublicationRepository` / `EventPublicationRepositoryContract.completedPublicationsMoveToTheCompletedListAndStayCompleted`
+
+|Publications without status (written by 1.x) can be resubmitted
+|2.2 (GH-1565), 2.1.2 (GH-1893)
+|implemented
+|2.0
+|`EventPublicationRepository` / `MissingStatusContract`
+
+|Failed publications are selected by their publication date reference (JDBC, JPA)
+|2.2 (GH-1908), 2.1.2 (GH-1942)
+|implemented
+|2.0
+|`EventPublicationRepository.FailedCriteria` / `EventPublicationRepositoryContract.findsFailedPublicationsByCriteria`
+
+|`ApplicationEvent` implementations are not rewrapped; listeners invoked through `SimpleApplicationEventMulticaster`
+|2.2 (GH-1565, GH-1783)
+|out of scope: Spring Framework event infrastructure; CDI delivers the event object itself
+|–
+|–
+
+|Release in-progress publications when the publishing transaction does not commit
+|main (GH-2030)
+|upstream unreleased
+|–
+|–
+
+|Event serialization with Jackson (`spring-modulith-events-jackson`)
+|1.0
+|implemented, differs: part of `quarkus-modulith-events`, with the application's mapper (Jackson 3 on Quarkus 4)
+|2.0
+|`JacksonEventSerializer` / `JacksonEventSerializerTest`
+
+|Event serialization with JSON-B
+|–
+|implemented (a Quarkus Modulith addition): `quarkus.modulith.events.serializer=auto\|jackson\|jsonb`
+|2.2
+|`JsonbEventSerializer` / `JsonbEventSerializerTest`, `JsonbRegistryTest`
+
+|`quarkus-jackson` as an optional dependency of `quarkus-modulith-events`
+|–
+|planned for 3.0: removing the dependency breaks applications that get Jackson through it; until then exclude it, see xref:events.adoc[]
+|–
+|`SerializationProcessor` / `SerializationProcessorTest`
+
+|Stored event types are restricted to the types listeners take
+|–
+|implemented (a Quarkus Modulith addition): `quarkus.modulith.events.serialization.restrict-types`, `additional-types`
+|2.2
+|`EventTypeGuard` / `EventTypeGuardTest`, `RestrictedEventTypesTest`, `AdditionalEventTypesTest`
+
+|Multi-instance safety: compare-and-set claim with takeover of stale deliveries
+|–
+|implemented (a Quarkus Modulith addition)
+|2.0
+|`EventPublicationRepository.claim` / `TwoRegistryInstancesTest`, `TwoRegistryInstancesMySqlTest`
+
+|`spring.modulith.default-async-termination`
+|1.0 (GH-149)
+|implemented, differs: `quarkus.modulith.listeners.shutdown-timeout` (default `2s`)
+|2.0
+|`ModuleEventDispatcher` / `ShutdownTimeoutTest`, `ShutdownDrainTest`
+|===
+
+=== Event publication stores
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|JPA store, `event_publication` and `event_publication_archive`
+|1.0
+|implemented: same tables and columns
+|2.0
+|`JpaEventPublicationRepository` / `JpaUpdateModeContractTest`, `JpaDeleteModeContractTest`, `JpaArchiveModeContractTest`
+
+|JDBC store with schemas for H2, HSQLDB, PostgreSQL, MySQL, MariaDB, SQL Server and Oracle
+|1.0
+|implemented: same schema files
+|2.0
+|`JdbcEventPublicationRepository` / `JdbcRepositoryContractTest`, `JdbcArchiveContractTest`
+
+|`spring.modulith.events.jdbc.schema-initialization.enabled`
+|1.0; default `true` since 2.1 (GH-1563)
+|implemented, differs: default `false`
+|2.0
+|`DatabaseSchemaInitializer` / `DatabaseSchemaInitializerTest`, `ExistingTableTest`
+
+|`spring.modulith.events.jdbc.schema`, `use-legacy-structure` (version 1 and 2 tables)
+|2.x
+|implemented, differs: `use-legacy-structure` is fixed at build time; the version 1 structure cannot claim exclusively
+|2.0
+|`JdbcEventPublicationRepository` / `LegacyStructureTest`, `NamedDataSourceSchemaTest`
+
+|MongoDB store, `spring.modulith.events.mongodb.transaction-management.enabled`
+|1.0
+|implemented
+|2.0
+|`MongoDbEventPublicationRepository` / `MongoRepositoryContractTest`, `NoTransactionManagementTest`
+
+|MongoDB: status lookup; archiving without `$merge`
+|2.2 (GH-1855, GH-1412), 2.1.2 (GH-1866, GH-1937)
+|implemented
+|2.0
+|`MongoDbEventPublicationRepository` / `MongoRepositoryContractTest`, `MongoArchiveContractTest`
+
+|Neo4j store, `spring.modulith.events.neo4j.event-index.enabled`
+|1.1
+|implemented, differs: the property also creates unique constraints on the identifier
+|2.0
+|`Neo4jEventPublicationRepository` / `Neo4jContractTest`, `EventIndexTest`
+
+|Reading rows written by Spring Modulith, and the reverse
+|–
+|implemented: the shop tests let Spring Modulith 2.2.0's JDBC store write, resubmit and abandon publications that Quarkus Modulith reads, and read one abandoned here
+|2.0; abandoned rows 2.2
+|`JpaEventPublicationRepository` / `SpringModulithMigrationTest`
+
+|Stores read, find and delete `ABANDONED` publications; completed queries skip them
+|2.2 (GH-1764)
+|implemented, differs: SPI default methods `markAbandoned` (compare-and-set), `findAbandonedPublications`, `deleteAbandonedPublicationsBefore`; the legacy JDBC structure stores no abandoned status; a JPA table that Hibernate ORM created before 2.2.0 rejects the value until its status column is widened
+|2.2
+|`EventPublicationRepository`, `StoredStatus`, `AbandonedStatusProbe` / `JdbcAbandonedContractTest`, `JpaAbandonedContractTest`, `MongoAbandonedContractTest`, `Neo4jAbandonedContractTest`, `JpaTableFromBefore220Test`
+
+|A stored status this version does not know
+|–
+|implemented (a Quarkus Modulith addition): JDBC, MongoDB and Neo4j read the row like one without status and warn once; the JPA store fails that read with a clear message
+|2.2
+|`StoredStatus`, `UnknownStoredStatus` / `UnknownStatusContract`, `JpaUnknownStatusTest`
+
+|Repository contract tests for stores of other vendors
+|–
+|implemented (a Quarkus Modulith addition): `quarkus-modulith-events-tck`
+|2.0
+|`EventPublicationRepositoryContract` / `InMemoryEventPublicationRepositoryTest`
+|===
+
+=== Event externalization
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`@Externalized` (`target`, key after `::`)
+|1.1
+|implemented, differs: `io.quarkiverse.modulith.events.Externalized`; since 2.2 Spring Modulith's annotation is read too, by name
+|2.0; Spring's annotation 2.2
+|`ExternalizedTypeScanner` / `ExternalizedTypeScannerTest`, `SpringExternalizedTest`
+
+|`EventExternalizationConfiguration` (`select`, `mapping`, `route`, `routeKey`, `headers`)
+|1.1
+|implemented, differs: a key that `routeKey` computes is used as it is, also when it starts with `{` or `#{`; `RoutingTarget.getKey()` returns `Optional<String>`
+|2.0; literal keys 2.2
+|`EventExternalizationConfiguration`, `RoutingTarget` / `EventExternalizationConfigurationTest`, `LiteralRoutingKeyTest`, `CustomConfigurationTest`
+
+|Routing expressions (SpEL)
+|1.1
+|implemented, differs: a subset compiled at build time (property and method chains, `?.`, quoted text, `+`, bean method calls); anything else fails the build
+|2.0; `?.`, text and `+` 2.2
+|`RoutingExpressionParser`, `RoutingExpressionCompiler` / `RoutingExpressionParserTest`, `RoutingExpressionsTest`, `InvalidRoutingExpressionTest`
+
+|Routing annotations other than `@Externalized`
+|1.1 (`selectAndRoute`)
+|implemented, differs: their expressions are compiled only when the annotation is listed in `quarkus.modulith.events.externalization.routing-annotations`
+|2.2
+|`ExternalizedTypeScanner` / `RoutingAnnotationsTest`, `UnknownRoutingAnnotationTest`
+
+|Routing is computed on the original event, not on the mapped payload
+|2.2 (GH-1896), 2.1.2
+|implemented
+|2.0, tested since 2.2
+|`EventExternalizer` / `MappedEventRoutingTest`
+
+|`EventExternalized` event
+|1.2 (GH-483)
+|implemented, differs: observed with wildcard type arguments
+|2.0
+|`EventExternalizer` / `EventExternalizedTest`, `KafkaExternalizationTest`
+
+|`spring.modulith.events.externalization.enabled`, `mode` (`module-listener`, `outbox`)
+|1.1; `outbox` 2.1 (GH-1517)
+|implemented, differs: fixed at build time; `outbox` uses the event publication registry itself, or JobRunr
+|2.0
+|`OutboxDrain` / `ModuleListenerExternalizationTest`, `OutboxExternalizationTest`, `KafkaOutboxTest`
+
+|`spring.modulith.events.externalization.serialize-externalization`
+|2.0 (GH-1370)
+|implemented
+|2.0
+|`EventExternalizer` / `EventExternalizerTest`
+
+|Kafka (`spring-modulith-events-kafka`)
+|1.1
+|implemented, differs: through Quarkus Messaging channels generated at build time
+|2.0
+|`MessagingExternalizationTransport`, `KafkaConnectorMetadata` / `KafkaExternalizationTest`, `KafkaExternalizationIT`
+
+|RabbitMQ (`spring-modulith-events-amqp`)
+|1.1
+|implemented, differs: through Quarkus Messaging, with publisher confirms; headers are sent
+|2.0
+|`RabbitConnectorMetadata` / `RabbitExternalizationTest`, `RabbitOutboxTest`
+
+|AMQP 1.0
+|–
+|implemented (a Quarkus Modulith addition)
+|2.0
+|`AmqpConnectorMetadata` / `AmqpExternalizationTest`
+
+|JMS (`spring-modulith-events-jms`)
+|1.1
+|implemented, differs: headers are sent
+|2.0
+|`JmsEventExternalizationTransport` / `JmsExternalizationTest`, `BrokerOutageTest`
+
+|Spring Messaging `MessageChannel` (`spring-modulith-events-messaging`)
+|1.3 (GH-869)
+|implemented, differs: the counterpart is a Quarkus Messaging channel (`quarkus.modulith.events.messaging.channels`, `default-channel`)
+|2.0
+|`MessagingExternalizationTransport` / `MessagingExternalizationTest`, `ChannelDefaultsTest`
+
+|JobRunr (`spring-modulith-events-jobrunr`)
+|2.1 (GH-1637)
+|implemented, differs: the job carries the event as JSON in a job request, and since 2.2 it is only run for event types the build knows can be externalized
+|2.0; allow-list 2.2
+|`JobRunrExternalizationTransport`, `ExternalizableEventTypes` / `JobRunrOutboxTest`, `ExternalizableEventTypesTest`, `JobRunrExternalizationTest`
+
+|Several brokers at once
+|1.1
+|implemented, differs: every event goes to all transports, with one event publication for all of them, where Spring Modulith stores one per broker module
+|2.2
+|`FanOutTransport` / `ExtensionTransportsFanOutTest`, `ApplicationTransportsFanOutTest`, `JmsWithAnotherTransportTest`
+
+|Namastack Outbox (`spring-modulith-events-namastack`), and its fixes GH-1805, GH-1861, GH-1895
+|2.1 (GH-1517)
+|out of scope: Namastack Outbox is a Spring Boot library. The registry outbox mode, or Debezium through a transport of the application, covers the use case
+|–
+|–
+
+|AWS SQS and SNS
+|1.1 (GH-344), deprecated in 1.3 (GH-671), removed in 1.4 (GH-1024)
+|out of scope: Spring Modulith has not shipped them since 1.4; Spring Cloud AWS owns them
+|–
+|–
+
+|Apache Pulsar
+|– (Spring Modulith has no Pulsar externalization)
+|implemented (a Quarkus Modulith addition): through Quarkus Messaging with `quarkus-messaging-pulsar`. A Pulsar producer writes to one topic, so a target sent through the default channel must name that channel's topic, or the send fails
+|2.2
+|`PulsarConnectorMetadata` / `PulsarConnectorMetadataTest`, `PulsarExternalizationTest`, `PulsarExternalizationIT`, `PulsarOutboxTest`
+
+|RabbitMQ Jackson configuration conflict; AMQP 0.9 dependency setup
+|2.2 (GH-1776, GH-1798)
+|out of scope: Spring Boot auto-configuration and Spring AMQP dependencies
+|–
+|–
+
+|Removal of the deprecated `DelegatingEventExternalizer` and `EventExternalizationSupport`
+|2.2 (GH-1873)
+|out of scope: these types were never ported
+|–
+|–
+|===
+
+=== Testing
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`@ApplicationModuleTest` (`mode`, `module`, `extraIncludes`, `verifyAutomatically`)
+|1.0
+|implemented, differs: needs `@TestProfile` with an `ApplicationModuleTestProfile`; modules are excluded at build time, so every bootstrap configuration is a build of its own
+|2.0
+|`ModuleTestProcessor`, `ApplicationModuleTestProfile` / `OrderModuleTest`, `InventoryModuleTest`, `ModuleTestProcessorTest`
+
+|Bootstrap modes `STANDALONE`, `DIRECT_DEPENDENCIES`, `ALL_DEPENDENCIES`, `BootstrapMode.getDepth()`
+|1.0
+|implemented, differs: follows every reference to another module by default; `quarkus.modulith.test.bootstrap-dependencies=components` follows injected beans only, as Spring Modulith does
+|2.0; `components` and `getDepth()` 2.2
+|`ModuleTestModules`, `BootstrapDependencies` / `ModuleTestModulesTest`, `ComponentsBootstrapDependenciesTest`, `AllBootstrapDependenciesTest`, `ShippingComponentDependenciesTest`
+
+|Bootstrap dependencies limited to component dependencies by default
+|1.0
+|planned for 3.0: changing the default of `quarkus.modulith.test.bootstrap-dependencies` to `components` starts fewer modules in existing module tests
+|–
+|–
+
+|`@ApplicationModuleTest` on the class enclosing `@Nested` test classes
+|2.2 (GH-1890), 2.1.2 (GH-1891)
+|implemented, differs: nested classes run with the profile of the enclosing class, because Quarkus does not allow `@TestProfile` on them
+|2.2
+|`ApplicationModuleTestProfile` / `ApplicationModuleTestProfileTest`, `InventoryModuleTest`
+
+|`ModuleTestExecution`: `verifyModule()`, `isIncludedInExecution(ApplicationModuleIdentifier)`, base packages as `JavaPackages`
+|1.x
+|implemented, differs: `getBootstrapPackages()` returns the `JavaPackages`, because the frozen `getBasePackages()` returns package names
+|2.2
+|`ModuleTestExecution` / `ModuleTestExecutionTest`
+
+|`ModuleTestExecution` iterates all modules; `getBasePackages()` returns `JavaPackages`
+|1.x
+|planned for 3.0: the frozen type iterates the started modules and returns package names from `getBasePackages()`
+|–
+|`ModuleTestExecution` / `ModuleTestExecutionTest`
+
+|JPA entities of modules that are not bootstrapped are left out
+|1.0
+|implemented, differs: opt-in with `@ApplicationModuleTest(restrictEntities = true)`, through `quarkus.hibernate-orm.packages`, for the default persistence unit only; entities of all modules stay mapped by default
+|2.2
+|`ModuleTestEntityPackages`, `EntityPackages` / `ModuleTestEntityPackagesTest`, `RestrictedEntityPackagesTest`, `InventoryEntitiesTest`, `ShippingEntitiesTest`
+
+|`@ApplicationModuleTest(classes, webEnvironment)`, `ModuleSlicing`, `ModuleContextCustomizerFactory`, `ModuleTestAutoConfiguration`, `ModuleTypeExcludeFilter`
+|1.0
+|out of scope: Spring Boot test-context and auto-configuration concepts; the build-time test profile takes their place
+|–
+|–
+
+|`ModuleTestExecution` main class detection without `NullPointerException`
+|main (GH-2026)
+|upstream unreleased
+|–
+|–
+
+|`Scenario` (`publish`, `stimulate`, `andWaitForEventOfType`, `andWaitForStateChange`, `toArrive`, `toArriveAndVerify`), `ScenarioCustomizer`
+|1.0
+|implemented, differs: needs `@EnableScenarios` outside `@ApplicationModuleTest`
+|2.0
+|`Scenario` / `ScenarioTest`, `ScenarioUnitTest`, `ScenarioCustomizerTest`
+
+|`EventResult.notToArrive()` and `notToArriveAndVerify(Consumer)`
+|2.2 (GH-1357)
+|implemented, differs: a `null` consumer throws `NullPointerException`, where Spring Modulith throws `IllegalArgumentException`
+|2.2
+|`EventResult`, `When` / `ScenarioUnitTest`, `ScenarioTest`
+
+|`PublishedEvents`, `AssertablePublishedEvents`, `PublishedEventsAssert`
+|1.0
+|implemented, differs: records the events of the application's base package, of `quarkus-modulith-moments` and of the packages in `quarkus.modulith.test.published-events-packages`, where Spring Modulith records every event
+|2.0; Moments and other packages 2.2
+|`PublishedEventsRecorder` / `PublishedEventsTest`, `PublishedEventsRecorderTest`, `LibraryEventsTest`
+
+|`spring.modulith.test.thread-bound-published-events`
+|2.1 (GH-1564)
+|implemented
+|2.0
+|`PublishedEventsRecorder` / `ThreadBoundPublishedEventsTest`
+
+|`AggregateTestUtils`
+|1.0
+|implemented
+|2.0
+|`AggregateTestUtils` / `AggregateTestUtilsTest`
+
+|Change-aware test execution (`spring-modulith-junit`): `file-modification-detector`, `reference-commit`, `on-no-changes`, `skip-optimizations`
+|1.3
+|implemented
+|2.0
+|`ModulithExecutionCondition` / `ModulithExecutionConditionTests`, `ChangesFactoryTests`
+
+|Change detection in Git submodule work trees
+|2.2 (GH-1849), 2.1.2 (GH-1852)
+|implemented
+|2.0
+|`WorkingDirectoryChangesDetector` / `WorkingDirectoryChangesDetectorTests`
+
+|Concurrent module dependency cache in the execution condition
+|2.2 (GH-1789), 2.1.2 (GH-1824)
+|implemented
+|2.0
+|`TestExecutionCondition` / `TestExecutionConditionTests`
+
+|Module slices without starting Quarkus
+|–
+|implemented (a Quarkus Modulith addition): `ApplicationModuleComponents` on `QuarkusComponentTest`
+|2.0
+|`ApplicationModuleComponents` / `InventoryComponentTest`, `ApplicationModuleComponentsTest`
+|===
+
+=== Moments
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`HourHasPassed`, `DayHasPassed`, `WeekHasPassed`, `MonthHasPassed`, `QuarterHasPassed`, `YearHasPassed`
+|1.0
+|implemented, differs: published as CDI events by `quarkus-scheduler` jobs
+|2.0
+|`Moments` / `MomentsTest`, `MomentEventsTest`
+
+|`SecondHasPassed`, `MinuteHasPassed`, granularity `seconds` and `minutes`
+|2.2 (GH-1688)
+|implemented
+|2.0
+|`Granularity` / `SecondsGranularityTest`, `GranularityTest`
+
+|`Moments.getTasksToBeScheduled()` and `Moments.Task`
+|2.2 (GH-1688)
+|implemented, differs: `Task.getExpression()` returns Quartz cron expressions (`0 0 * * * ?`)
+|2.2
+|`Moments` / `MomentsTasksTest`, `OwnSchedulerTest`
+
+|`spring.modulith.moments.granularity`, `locale`, `zone-id`, `quarter-start-month`, `enabled`
+|1.0
+|implemented, differs: `locale` should be set explicitly, a native executable takes the default from the build machine
+|2.0
+|`MomentsProperties` / `MomentsPropertiesTest`, `MomentsDefaultsTest`
+
+|`WeekHasPassed.getStartDate()` follows the locale's first day of the week
+|2.2 (GH-2017), 2.1.3 (GH-2018)
+|implemented
+|2.0
+|`WeekHasPassed` / `WeekHasPassedTest`, `GermanWeeksTest`
+
+|`TimeMachine` (`shiftBy`, `reset`), `spring.modulith.moments.enable-time-machine`
+|1.0
+|implemented, differs: fixed at build time
+|2.0
+|`TimeMachine` / `TimeMachineTest`, `TimeMachineConfigTest`
+
+|`TimeMachine.shiftBy` moves the clock with each event it publishes
+|2.2 (GH-1976), 2.1.3 (GH-1979)
+|implemented, differs: replays the ticks of the jobs on the timeline, so across a daylight saving transition it publishes what the jobs publish
+|2.2
+|`Moments` / `TimeMachineEventsTest`, `DaylightSavingTest`
+
+|No scheduling when the time machine is enabled
+|2.2 (GH-1995), 2.1.3 (GH-1998)
+|implemented
+|2.2
+|`MomentsScheduled` / `TimeMachineConfigTest`
+
+|`TimeMachine.skipBy` and `skipTo`
+|main (GH-2021)
+|upstream unreleased
+|–
+|–
+
+|Events round-trip through the event publication registry
+|1.0 (Jackson)
+|implemented: Jackson module, and JSON-B adapters since 2.2
+|2.0; JSON-B 2.2
+|`MomentsJacksonModule`, `MomentsJsonbCustomizer` / `JacksonRoundTripTest`, `JsonbRoundTripTest`
+|===
+
+=== Documentation
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`Documenter` with `DiagramOptions` and `CanvasOptions`
+|1.0
+|implemented: every method and option, compared file by file with Spring Modulith 2.2.0
+|2.0
+|`Documenter` / `SpringParityTest`, `DocumenterTest`, `OptionsTest`
+
+|C4 and UML component diagrams, one per module and one for the application
+|1.0
+|implemented
+|2.0
+|`Documenter` / `SpringParityTest`, `DiagramModelTest`
+
+|Relationships are written in a deterministic order
+|2.2 (GH-1991), 2.1.3 (GH-1996)
+|implemented
+|2.0, order compared since 2.2
+|`Documenter` / `SpringParityTest`
+
+|Application module canvases, groupings for jMolecules and Spring stereotypes
+|1.0 (GH-192)
+|implemented, differs: plus `QuarkusGroupings` for CDI, REST and messaging beans
+|2.0
+|`Documenter`, `JMoleculesGroupings` / `SpringParityTest`, `DocumentationModelTest`
+
+|Aggregating document `all-docs.adoc`
+|1.3 (GH-638)
+|implemented
+|2.0
+|`Documenter` / `AsciidoctorTest`, `SpringParityTest`
+
+|Javadoc in canvases through an annotation processor (`spring-modulith-apt`)
+|1.3
+|implemented, differs: written to `META-INF/quarkus-modulith/javadoc.json`
+|2.0
+|`ModulithJavadocProcessor` / `ModulithJavadocProcessorTest`
+
+|Javadoc metadata parsing tolerates escaped quotes
+|2.2 (GH-1762), 2.1.2 (GH-1871)
+|implemented
+|2.0, tested since 2.2
+|`JavadocJson` / `DocumentationSourceTest`
+
+|Documentation written by the build, Mermaid diagram, Dev UI
+|–
+|implemented (a Quarkus Modulith addition): `quarkus.modulith.docs.*`; since 2.2 also `diagram.skin-params`, `diagram.target-file-name`, `diagram.exclusions`, `diagram.target-only` and `canvas.target-file-name`
+|2.0; new options 2.2
+|`DocsProcessor`, `DocsOptions` / `DocsProdModeTest`, `DocsCustomizedProdModeTest`, `DocsOptionsTest`
+|===
+
+=== Observability
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|A span around every call into a module, with Spring Modulith's names and attributes
+|1.0; observations 1.4 (GH-928)
+|implemented, differs: OpenTelemetry spans and Micrometer meters directly, without the Observation API; interceptor bindings added at build time
+|2.0
+|`ModuleEntryInterceptor` / `ObservabilityTest`, `ModuleEntryInterceptorTest`
+
+|Beans with an exposed supertype are observed
+|2.2 (GH-1712), 2.1.2 (GH-1874)
+|implemented
+|2.0
+|`ObservedTypes` / `ObservedTypesTest`
+
+|`Object` methods are not observed
+|1.x
+|implemented
+|2.2
+|`ObservedTypes` / `ObservedTypesTest`
+
+|Parameter types in span names: generics, wildcards, arrays, recursive generics
+|2.2 (GH-1748, GH-1786, GH-1901, GH-2011), 2.1.x (GH-1754, GH-1806, GH-1914, GH-2012)
+|implemented
+|2.2
+|`ParameterTypes` / `SpringParameterTypesParityTest`, `ParameterTypesTest`
+
+|`ModulithObservationConvention`
+|2.1 (GH-1567)
+|implemented, differs: a CDI bean that returns names and key values as plain strings and maps, not a Micrometer `ObservationConvention`
+|2.2
+|`ModulithObservationConvention` / `ObservationConventionTest`, `ConflictingConventionsTest`
+
+|The HTTP server observation carries the module key values
+|2.x
+|implemented, differs: the server span is tagged with the first module a request enters; server metrics are not tagged
+|2.2
+|`ServerSpans` / `ServerSpansTest`, `ObservabilityTest`
+
+|`module.invocations.active` long task timer
+|1.4, through Micrometer's observation handler
+|implemented, differs: off unless `quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer=true`, like Spring Boot 4.2's default
+|2.2
+|`TimingObserver` / `ObservedInvocationTest`, `ObserversTest`
+
+|Counters for module events, `ModulithEventMetrics` and its customizer
+|1.4 (GH-1068)
+|implemented, differs: an event fired through `Event<Object>` or `BeanManager.getEvent()` for a type no injection point, observer or jMolecules marker names is not counted
+|2.0
+|`ModulithEventMetrics` / `EventHierarchyTest`, `ObserversTest`
+
+|Gauges per publication status
+|–
+|implemented (a Quarkus Modulith addition)
+|2.0
+|`PublicationGauges` / `PublicationGaugesTest`, `PublicationCountsTest`
+|===
+
+=== Actuator endpoint
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`/actuator/modulith` with the module structure as JSON
+|1.0 (GH-87)
+|implemented, differs: `/q/modulith`, computed at build time; served in dev and test mode, in a packaged application only with `quarkus.modulith.endpoint.enabled=true`
+|2.0
+|`ModulithEndpointHandler` / `EndpointTest`, `EndpointProdModeTest`, `EndpointManagementTest`
+
+|Read-only endpoint
+|1.0
+|implemented: `GET` and `HEAD`, `405` otherwise
+|2.2
+|`ModulithEndpointHandler` / `ModulithEndpointHandlerTest`
+|===
+
+=== Flyway
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|One migration folder and history table per module, in dependency order (`spring.modulith.runtime.flyway-enabled`)
+|2.0 (GH-1067, GH-1440)
+|implemented, differs: `quarkus.modulith.flyway.enabled`, fixed at build time
+|2.0
+|`ModulithFlywayCustomizer` / `ModuleMigrationsTest`, `ModuleMigrationsIT`
+
+|Root migrations always run in module tests
+|2.2 (GH-1750), 2.1.2 (GH-1753)
+|implemented
+|2.0
+|`ModulithFlywayCustomizer` / `ModuleTestMigrationsTest`, `BillingModuleTest`
+
+|Nested modules migrate from their own folder (`a.b` from `a/b`)
+|2.x
+|implemented, differs: the history table has underscores for the dots (`<table>_a_b`), and the files run once, for the nested module only
+|2.2
+|`MigrationLocations` / `NestedModuleMigrationsTest`, `MigrationLocationsTest`
+
+|`MigrationFilter`, `USE_ALL`, `and(MigrationFilter)`
+|2.1
+|implemented, differs: filters decide about modules only
+|2.0; `USE_ALL` and `and` 2.2
+|`MigrationFilter` / `MigrationFilterTest`
+
+|`MigrationFilter` applied to the root migrations
+|2.1
+|planned for 3.0: filtering the root changes which migrations existing filter beans let run
+|–
+|–
+|===
+
+=== jMolecules
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|`@Module` as a module declaration
+|1.0
+|implemented
+|2.0
+|`ModelAnalyzer` / `SpringModulithParityTest` (fixture `annotated`), `ExplicitlyAnnotatedJMoleculesConfigTest`
+
+|`@AggregateRoot`, `@Entity`, `@ValueObject`, `@Repository`, `@Service` in the model and the canvases
+|1.0
+|implemented
+|2.0
+|`ArchitecturallyEvidentType` / `SpringModulithParityTest` (fixture `jmolecules`), `ValueTypesTest`
+
+|`@DomainEvent` and `DomainEvent` as published events
+|1.0
+|implemented
+|2.0
+|`EventAnalysis` / `SpringModulithParityTest` (fixture `jmolecules`)
+
+|`@DomainEventHandler` as an event listener
+|1.0
+|implemented
+|2.0
+|`ModelAnalyzer` / `SpringModulithParityTest` (fixture `jmolecules`)
+
+|Architecture rules and canvas groupings
+|1.0
+|implemented
+|2.0
+|`RuleSupport`, `JMoleculesGroupings` / `JMoleculesRulesConfigTest`, `SpringParityTest`
+
+|jMolecules 2026.0.0
+|main (GH-2043)
+|upstream unreleased
+|–
+|–
+|===
+
+=== Starters and BOM
+
+[cols="3,2,2,1,3"]
+|===
+|Feature |Spring Modulith |Quarkus Modulith |Since |Evidence
+
+|BOM
+|1.0
+|implemented: `quarkus-modulith-bom`, which also manages `spring-modulith-api`
+|2.0
+|`bom/pom.xml` (a POM, no test of its own)
+
+|Starter POMs
+|1.0
+|out of scope: Quarkus extensions bring their dependencies themselves, see <<artifacts>>
+|–
+|–
+
+|Spring Boot auto-configuration registration
+|2.2 (GH-1774)
+|out of scope: Quarkus build steps register the beans
+|–
+|–
+|===
+
+[[properties]]
+== Configuration properties
+
+Every property of Spring Modulith 2.2.0 and its counterpart. _Build_ means the value is fixed when the application is built.
+
+[cols="3,1,3,1,2"]
+|===
+|Spring Modulith |Default |Quarkus Modulith |Default |Difference
+
+|`spring.modulith.default-async-termination`
+|`true`
+|`quarkus.modulith.listeners.shutdown-timeout`
+|`2s`
+|a duration instead of a switch
+
+|`spring.modulith.detection-strategy`
+|none
+|`quarkus.modulith.detection-strategy`
+|none
+|build
+
+|`spring.modulith.events.completion-mode`
+|`update`
+|`quarkus.modulith.events.completion-mode`
+|`update`
+|build
+
+|`spring.modulith.events.completion`
+|`in-listener`
+|`quarkus.modulith.listeners.completion-timing`
+|`in-listener`
+|other name
+
+|`spring.modulith.events.externalization.enabled`
+|`true`
+|`quarkus.modulith.events.externalization.enabled`
+|`true`
+|build
+
+|`spring.modulith.events.externalization.mode`
+|`module-listener`
+|`quarkus.modulith.events.externalization.mode`
+|`module-listener`
+|build; `outbox` is the registry's own outbox
+
+|`spring.modulith.events.externalization.serialize-externalization`
+|`false`
+|`quarkus.modulith.events.externalization.serialize-externalization`
+|`false`
+|–
+
+|`spring.modulith.events.jdbc.schema-initialization.enabled`
+|`true`
+|`quarkus.modulith.events.jdbc.schema-initialization.enabled`
+|`false`
+|other default: Quarkus applications usually create the table with a migration
+
+|`spring.modulith.events.jdbc.schema`
+|none
+|`quarkus.modulith.events.jdbc.schema`
+|none
+|–
+
+|`spring.modulith.events.jdbc.use-legacy-structure`
+|`false`
+|`quarkus.modulith.events.jdbc.use-legacy-structure`
+|`false`
+|build
+
+|`spring.modulith.events.kafka.enable-json`
+|`true`
+|`quarkus.modulith.events.messaging.enable-json`
+|`true`
+|build; one property for every connector
+
+|`spring.modulith.events.rabbitmq.enable-json`
+|`true`
+|`quarkus.modulith.events.messaging.enable-json`
+|`true`
+|build; one property for every connector
+
+|`spring.modulith.events.mongodb.transaction-management.enabled`
+|`true`
+|`quarkus.modulith.events.mongodb.transaction-management.enabled`
+|`true`
+|build
+
+|`spring.modulith.events.neo4j.event-index.enabled`
+|`false`
+|`quarkus.modulith.events.neo4j.event-index.enabled`
+|`false`
+|also creates unique constraints on the identifier
+
+|`spring.modulith.events.registry-trigger-annotation`
+|none
+|`quarkus.modulith.events.registry-trigger-annotation`
+|none
+|build
+
+|`spring.modulith.events.republish-outstanding-events-on-restart`
+|`false`
+|`quarkus.modulith.events.republish-outstanding-events-on-restart`
+|`false`
+|–
+
+|`spring.modulith.events.resubmission.abandon-after-attempts`
+|`-1`
+|`quarkus.modulith.events.resubmission.abandon-after-attempts`
+|not set
+|not set and `-1` mean never; `0` and values below `-1` fail the startup
+
+|`spring.modulith.events.staleness.check-interval`
+|`1m`
+|`quarkus.modulith.events.staleness.check-interval`
+|`1m`
+|–
+
+|`spring.modulith.events.staleness.processing`, `.published`, `.resubmitted`
+|`0` (not monitored)
+|`quarkus.modulith.events.staleness.processing`, `.published`, `.resubmitted`
+|not set (not monitored)
+|thresholds must be positive
+
+|`spring.modulith.moments.enabled`
+|`true`
+|`quarkus.modulith.moments.enabled`
+|`true`
+|build
+
+|`spring.modulith.moments.enable-time-machine`
+|`false`
+|`quarkus.modulith.moments.enable-time-machine`
+|`false`
+|build
+
+|`spring.modulith.moments.granularity`
+|`hours`
+|`quarkus.modulith.moments.granularity`
+|`hours`
+|–
+
+|`spring.modulith.moments.locale`
+|the JVM's default
+|`quarkus.modulith.moments.locale`
+|the default locale
+|set it explicitly for a native executable
+
+|`spring.modulith.moments.zone-id`
+|`UTC`
+|`quarkus.modulith.moments.zone-id`
+|`UTC`
+|–
+
+|`spring.modulith.moments.quarter-start-month`
+|`january`
+|`quarkus.modulith.moments.quarter-start-month`
+|`january`
+|–
+
+|`spring.modulith.runtime.flyway-enabled`
+|`false`
+|`quarkus.modulith.flyway.enabled`
+|`false`
+|build; other name
+
+|`spring.modulith.runtime.verification-enabled`
+|`false`
+|`quarkus.modulith.verification.mode`
+|`fail`
+|no startup verification: the build verifies (`fail`, `warn`, `disabled`)
+
+|`spring.modulith.test.file-modification-detector`
+|none
+|`quarkus.modulith.test.file-modification-detector`
+|none
+|–
+
+|`spring.modulith.test.on-no-changes`
+|`execute-all`
+|`quarkus.modulith.test.on-no-changes`
+|`execute-all`
+|–
+
+|`spring.modulith.test.reference-commit`
+|none
+|`quarkus.modulith.test.reference-commit`
+|none
+|–
+
+|`spring.modulith.test.skip-optimizations`
+|`false`
+|`quarkus.modulith.test.skip-optimizations`
+|`false`
+|–
+
+|`spring.modulith.test.thread-bound-published-events`
+|`false`
+|`quarkus.modulith.test.thread-bound-published-events`
+|`false`
+|–
+
+|`management.endpoints.web.exposure.include=modulith`
+|not exposed
+|`quarkus.modulith.endpoint.enabled`
+|dev and test mode only
+|build
+|===
+
+Properties without a Spring Modulith counterpart that 2.2.0 introduces:
+
+[cols="3,1,1,4"]
+|===
+|Property |Default |Phase |Purpose
+
+|`quarkus.modulith.events.serializer`
+|`auto`
+|build
+|`auto`, `jackson` or `jsonb`: the library that serializes stored events
+
+|`quarkus.modulith.events.serialization.restrict-types`
+|`true`
+|runtime
+|read a stored event only when a listener of the application takes its type
+
+|`quarkus.modulith.events.serialization.additional-types`
+|none
+|runtime
+|types to read besides the listened ones
+
+|`quarkus.modulith.events.externalization.routing-annotations`
+|none
+|build
+|annotations other than `@Externalized` whose routing expressions are compiled
+
+|`quarkus.modulith.test.bootstrap-dependencies`
+|`all`
+|build
+|`all` or `components`: which dependencies the bootstrap modes of a module test follow
+
+|`quarkus.modulith.test.published-events-packages`
+|none
+|runtime
+|packages whose events `PublishedEvents` and `Scenario` record besides the application's and Moments'
+
+|`quarkus.modulith.test.restrict-entities`
+|`false`
+|build
+|set by the test profile for `restrictEntities`; not meant to be set by hand
+
+|`quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer`
+|`false`
+|runtime
+|registers `module.invocations.active`
+
+|`quarkus.modulith.docs.diagram.skin-params."name"`
+|none
+|build
+|PlantUML skin parameters of the diagrams the build writes
+
+|`quarkus.modulith.docs.diagram.target-file-name`
+|none
+|build
+|file name pattern of the diagrams
+
+|`quarkus.modulith.docs.diagram.exclusions`
+|none
+|build
+|modules left out of the diagrams
+
+|`quarkus.modulith.docs.diagram.target-only`
+|none
+|build
+|modules drawn only as the target of a dependency
+
+|`quarkus.modulith.docs.canvas.target-file-name`
+|none
+|build
+|file name pattern of the canvases
+|===
+
+The other Quarkus-only properties (verification, documentation, endpoint, listeners, the outbox, the stores and the transports) are in xref:config-reference.adoc[].
+
+[[artifacts]]
+== Artifacts
+
+[cols="1,1"]
+|===
+|Spring Modulith |Quarkus Modulith
+
+|`spring-modulith-bom`
+|`quarkus-modulith-bom`
+
+|`spring-modulith-starter-core`
+|`quarkus-modulith`, plus `quarkus-modulith-moments` and `quarkus-modulith-apt` when they are used
+
+|`spring-modulith-starter-jpa`
+|`quarkus-modulith-events-jpa`
+
+|`spring-modulith-starter-jdbc`
+|`quarkus-modulith-events-jdbc`
+
+|`spring-modulith-starter-mongodb`
+|`quarkus-modulith-events-mongodb`
+
+|`spring-modulith-starter-neo4j`
+|`quarkus-modulith-events-neo4j`
+
+|`spring-modulith-starter-insight`
+|`quarkus-modulith-observability`; `/q/modulith` is part of `quarkus-modulith`
+
+|`spring-modulith-starter-test`
+|`quarkus-modulith-junit` (test scope); `quarkus-modulith-documenter` for `Documenter` in a plain test
+
+|`spring-modulith-api`
+|`quarkus-modulith-api`, which depends on `spring-modulith-api` itself
+
+|`spring-modulith-core`
+|`quarkus-modulith-core`
+
+|`spring-modulith-runtime`
+|`quarkus-modulith`; module-aware Flyway is `quarkus-modulith-flyway`
+
+|`spring-modulith-actuator`
+|`quarkus-modulith`
+
+|`spring-modulith-apt`
+|`quarkus-modulith-apt`
+
+|`spring-modulith-docs`
+|`quarkus-modulith-documenter`; the build of `quarkus-modulith` writes the same files
+
+|`spring-modulith-events-api`
+|`quarkus-modulith-api` (package `io.quarkiverse.modulith.events`)
+
+|`spring-modulith-events-core`, `spring-modulith-events-jackson`
+|`quarkus-modulith-events`
+
+|`spring-modulith-events-jpa`, `-jdbc`, `-mongodb`, `-neo4j`
+|`quarkus-modulith-events-jpa`, `-jdbc`, `-mongodb`, `-neo4j`
+
+|`spring-modulith-events-kafka`, `spring-modulith-events-amqp`, `spring-modulith-events-messaging`
+|`quarkus-modulith-events-messaging` with the Quarkus Messaging connector of the broker
+
+|`spring-modulith-events-jms`
+|`quarkus-modulith-events-jms`
+
+|`spring-modulith-events-jobrunr`
+|`quarkus-modulith-events-jobrunr`
+
+|`spring-modulith-events-namastack`
+|none, see <<out-of-scope>>
+
+|`spring-modulith-moments`
+|`quarkus-modulith-moments`
+
+|`spring-modulith-observability-api`, `spring-modulith-observability-core`
+|`quarkus-modulith-observability`
+
+|`spring-modulith-test`
+|`quarkus-modulith-junit`
+
+|`spring-modulith-junit`
+|`quarkus-modulith-junit-changes`
+
+|none
+|`quarkus-modulith-events-tck`, contract tests for event publication stores
+|===
+
+== Compatibility
+
+[cols="1,1,1,1,1"]
+|===
+|Quarkus Modulith |Quarkus |Java |Spring Modulith compared with |`spring-modulith-api`
+
+|2.2
+|4.0
+|21
+|2.2.0
+|2.2.0
+
+|1.x
+|3.40
+|21
+|see the documentation of the `1.x` branch
+|see the `1.x` branch
+|===
+
+Quarkus Modulith 2.x is released from `main`, 1.x from the `1.x` branch. The event publication tables are the ones of Spring Modulith 2.x (and its version 1 structure with `quarkus.modulith.events.jdbc.use-legacy-structure=true`), so both can read the same table.
+
+[[differences]]
+== Deliberate differences
+
+* *Verification runs in the build.* The model is computed during augmentation, so a violation stops `package` instead of a test. `ApplicationModules.of(...).verify()` in a test still works.
+* *No Spring at runtime.* The annotations are Spring Modulith's own types, read from class files. `@ApplicationModuleListener` and `@Externalized` are Quarkus Modulith's, because Spring Modulith's events API needs Spring Framework.
+* *No ArchUnit at runtime.* The model returns `JavaType` and `JavaPackage`, and the analysis reads class files with ASM, so a native executable does not carry ArchUnit.
+* *Field injection across modules is allowed by default*, because it is the common style in Quarkus. `quarkus.modulith.verification.allow-field-injection=false` restores Spring Modulith's rule.
+* *Expressions are compiled at build time.* Listener conditions and routing expressions are a closed subset of SpEL turned into bytecode; anything else fails the build instead of failing at runtime.
+* *Completion attempts count deliveries*, and a resubmission claims a publication with a compare-and-set update, so several instances can share a table.
+* *`applyAbandonPolicy()` also abandons stale deliveries* of instances that are gone, and returns how many publications it abandoned.
+* *The outbox drain abandons too.* It marks a publication the policies give up on `ABANDONED` with the same conditional update as the registry, and stops at one another instance is still sending.
+* *One event publication per externalized event*, also with several transports. A resubmission sends through all of them again.
+* *Stored event types are restricted* to the types listeners take, so a writer to the publication table cannot make the application bind JSON to an arbitrary class.
+* *JDBC schema initialization is off by default.*
+* *The JSON export and `/q/modulith` are opt-in* outside dev and test mode, because they describe the internals of the application.
+* *Module tests exclude beans at build time*, so every bootstrap configuration is a build of its own. Bootstrap modes follow every reference to another module by default, entities are restricted only on request, and `PublishedEvents` records the application's packages, Moments and configured packages.
+* *Nested module Flyway tables use underscores* (`<table>_a_b`), and the files of a nested module run once.
+* *The time machine follows the timeline.* `shiftBy` publishes what the scheduler jobs would publish, also across daylight saving transitions.
+* *The active long task timer is opt-in*, like in Spring Boot 4.2.
+
+xref:spring-modulith.adoc#_differences[Coming from Spring Modulith] has the complete list.
+
+[[planned-3-0]]
+== Planned for 3.0
+
+Each of these needs a change that existing applications or stores would notice, so it waits for a major version.
+
+* *Spring Modulith's return types on the model.* `ApplicationModule.getBasePackage()`, `getNamedInterfaces()`, `getPublishedEvents()`, `getBootstrapDependencies()` and `getInternalTypes()` are frozen with other return types.
+* *Removal of the deprecated `io.quarkiverse.modulith` annotation copies* and of `quarkus.modulith.spring-annotations.enabled`, deprecated since 2.1.0.
+* *`quarkus-jackson` and `quarkus-jsonb` as optional dependencies* of `quarkus-modulith-events`. Today Jackson is a regular dependency, so applications that rely on it keep building.
+* *`MigrationFilter` for the root migrations.* Existing filter beans would start to decide about the root.
+* *Module tests bootstrap component dependencies only* by default: the default of `quarkus.modulith.test.bootstrap-dependencies` becomes `components`, as in Spring Modulith.
+* *`ModuleTestExecution` iterates all modules*, as in Spring Modulith, and `getBasePackages()` returns `JavaPackages`. Today it iterates the started modules and returns package names.
+* *`AllowedDependency.getTargetNamedInterface()` returning the interface* instead of an `Optional`.
+
+[[out-of-scope]]
+== Out of scope
+
+* *Namastack Outbox.* It is a Spring Boot library. The registry outbox mode covers the use case, and so does Debezium through a transport of the application.
+* *AWS SQS and SNS.* Spring Modulith removed them in 1.4 in favour of Spring Cloud AWS. A Quarkus Messaging connector or an `EventExternalizationTransport` bean of the application can send to them.
+* *Starter POMs, Spring Boot auto-configuration and Spring AOT metadata.* Quarkus extensions and their build steps take that place.
+* *Spring Framework event infrastructure* (`ApplicationEvent`, the event multicaster). CDI delivers events.
+
+[[upgrading]]
+== Upgrading from 2.1 to 2.2
+
+2.2.0 is binary compatible with 2.1.0, and source compatible except for a `switch` over `EventPublication.Status` without `default` and the cases the table marks. These are the behaviour changes an existing application can notice. xref:events.adoc#upgrading-abandoned[Upgrading from 2.1.0] in the events guide has the details for abandoned publications.
+
+[cols="2,3,2"]
+|===
+|Area |Change |To keep the 2.1 behaviour
+
+|Verification
+|Types of `catch` clauses count as dependencies, as in ArchUnit 1.5.1. A module that only catches an internal exception of another module now has a violation.
+|None. Expose the exception type or catch a supertype.
+
+|Verification
+|`module::*` and `module::**` are expanded into one allowed dependency per named interface. Violation messages, the model and `application-modules.json` list `order :: api, order :: spi` instead of `order :: *`. `module::*` on a module without named interfaces allows nothing.
+|None. Tests that assert the old text need the new one.
+
+|Module model
+|An `ApplicationModulesFactory` registered in `META-INF/services` builds the model of every build that has a `@Modulith` type, not only of module tests. `quarkus.modulith.base-package` and the detection strategy do not apply then.
+|Register the factory only where it should apply, usually in `src/test/resources`.
+
+|Module model
+|The build warns when it detects no application module.
+|None.
+
+|Listeners
+|The result of a listener that returns a `CompletionStage`, `CompletableFuture` or `Uni` is awaited: the publication completes or fails with it, and a `Uni` is subscribed. An `in-listener` transactional listener holds its thread and transaction until the result completes.
+|Return `void`. Give results a timeout.
+
+|Registry
+|A stored event is only read when a listener of the application takes its type. Publications of other types fail to deserialize, for example completed publications of a removed listener or rows stored through the `EventPublicationRepository` directly.
+|List the types in `quarkus.modulith.events.serialization.additional-types`, or set `quarkus.modulith.events.serialization.restrict-types=false`.
+
+|Registry
+|Publications that give up get the status `ABANDONED` instead of staying `FAILED`. Monitoring that counts `FAILED` rows to find them must count `ABANDONED` too; the gauge `modulith.event.publications` has a `status=abandoned` series. Publications that reached the limit under 2.1 stay `FAILED`, and are still skipped and listed.
+|None. Call `FailedEventPublications.applyAbandonPolicy()` once to mark the old ones.
+
+|Registry
+|`AbandonedEventPublications.findAll()` lists, besides the `ABANDONED` publications, only incomplete publications nobody is delivering that the policies give up on (`FAILED` ones, and those left `PUBLISHED`, `PROCESSING` or `RESUBMITTED` for longer than the takeover age); 2.1 also listed a publication at the limit while it was being delivered.
+|None. `FailedEventPublications.applyAbandonPolicy()` marks them once their delivery ended.
+
+|Registry
+|The Neo4j store's `findByStatus` and `countByStatus` now take `COMPLETED` as every node with a completion date that is not abandoned, whatever its status property, and every incomplete status only among the nodes without completion date; 2.1 compared the effective status alone, without the completion date.
+|None. Nodes Spring Modulith completed without changing their status now count as completed.
+
+|Registry
+|`quarkus.modulith.events.resubmission.abandon-after-attempts=-1` means never, as in Spring Modulith. In 2.1 `-1` and `0` skipped every publication. `0` and values below `-1` now fail the startup.
+|Use `1` to give up after the first failed attempt.
+
+|Registry
+|In `delete` completion mode a publication is deleted when it is abandoned. In 2.1 it stayed in the table as `FAILED`.
+|Use `update` or `archive` to keep abandoned publications.
+
+|Registry
+|A JPA table that Hibernate ORM created before 2.2.0 limits the status column to the old values and rejects `ABANDONED`. The store logs one warning, and abandoned publications stay `FAILED`.
+|Widen the column, see xref:event-stores.adoc#upgrading-jpa-tables[Upgrading tables created before 2.2.0]. Tables from the JDBC schema files and from Spring Modulith need nothing.
+
+|Registry
+|Rolling upgrade: a 2.1 instance cannot read an `ABANDONED` row (JDBC and Neo4j fail the read, MongoDB reads it as completed).
+|Upgrade every instance before setting `abandon-after-attempts` or adding an `AbandonPolicy` bean.
+
+|Registry
+|`EventPublication.Status` has the new constant `ABANDONED`, so a `switch` over it without `default` is no longer exhaustive. `IncompleteEventPublications` is deprecated, which fails a build that treats deprecation warnings as errors.
+|None. `FailedEventPublications` replaces it.
+
+|Registry
+|A store of your own keeps working: the new `EventPublicationRepository` methods have defaults that abandon nothing. With a policy or a limit every failed delivery reads its publication through `findIncompletePublication`.
+|Override `findIncompletePublication`, and implement `markAbandoned`, `findAbandonedPublications` and `deleteAbandonedPublicationsBefore` to store the status.
+
+|Externalization
+|A key computed by `routeKey` is used as it is, also when it starts with `{` or `#{`. In 2.1 such a key was parsed as an expression and failed.
+|Use `RoutingTarget.withKey` for a key that is an expression.
+
+|Externalization
+|With several transports that CDI cannot choose between (two transport extensions, or two transport beans of the application), every event is sent through all of them, with one event publication. Before 2.2 several transports were not supported.
+|Declare one transport as `@Alternative` with a `@Priority`.
+
+|Externalization
+|Types annotated with `@org.springframework.modulith.events.Externalized` are externalized.
+|None. Remove the annotation from types that must stay internal.
+
+|Externalization
+|JobRunr jobs are run only for event types the build knows can be externalized. Routing keys no longer appear in logs.
+|None.
+
+|Moments
+|With `quarkus.modulith.moments.enable-time-machine=true` no scheduler job is registered and the scheduler is not forced to start. In 2.1 the jobs kept running next to the time machine.
+|None. Publish with `TimeMachine.shiftBy`.
+
+|Moments
+|`TimeMachine.shiftBy` moves the clock with each event, and across a daylight saving transition it publishes the hours the jobs publish. In 2.1 it stepped through local hours.
+|None. Use `UTC`, the default, when every hour must be published exactly once.
+
+|Testing
+|`PublishedEvents` and `Scenario` also record the passage of time events of `quarkus-modulith-moments`. A test of an application whose scheduler runs, with an exact assertion over all events, now sees `HourHasPassed` and `DayHasPassed`.
+|Assert by event type, or stop the scheduler in tests (`%test.quarkus.scheduler.enabled=false`).
+
+|Testing
+|`ModuleTestExecution.isIncludedInExecution` has an overload for `ApplicationModuleIdentifier`, so a literal `isIncludedInExecution(null)` is ambiguous.
+|Cast the argument.
+
+|Flyway
+|A nested module `a.b` migrates from the folder `a/b` into the history table `<table>_a_b`. In 2.1 the files in that folder ran as migrations of `a`, and a nested module with migrations failed the build.
+|Move files that already ran for the outer module out of the nested module's folder before upgrading. The migration fails and names them when the history table of the outer module already holds a file of that folder, instead of running it again.
+
+|Observability
+|Span names render parameter types like Spring Modulith 2.2.0 (`j.u.List<j.l.String>`). `equals`, `hashCode` and `toString` are no longer observed. The server span of a request carries the key values of the first module it enters.
+|A `ModulithObservationConvention` bean can rename spans and timers.
+
+|Endpoint
+|`/q/modulith` answers `GET` and `HEAD` only, and `405 Method Not Allowed` otherwise.
+|None.
+|===

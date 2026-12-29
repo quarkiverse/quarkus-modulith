@@ -102,6 +102,7 @@ public class EventPublicationJobs {
             throw new IllegalArgumentException("quarkus.modulith.events.staleness.check-interval must be positive, got "
                     + staleness.checkInterval());
         }
+        AbandonPolicies.limit(config.resubmission().abandonAfterAttempts());
         if (config.republishBatchSize() < 1) {
             throw new IllegalArgumentException("quarkus.modulith.events.republish-batch-size must be at least 1, got "
                     + config.republishBatchSize());

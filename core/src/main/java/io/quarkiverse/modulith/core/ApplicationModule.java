@@ -112,27 +112,24 @@ public final class ApplicationModule implements Comparable<ApplicationModule> {
     }
 
     /**
-     * @return the declared allowed dependencies as parsed grants, plus the shared modules of the application
+     * @return the declared allowed dependencies, {@code module::*} and {@code module::**} expanded into one dependency
+     *         per interface, plus the shared modules of the application
      * @throws IllegalArgumentException if a declaration names a module or named interface that does not exist
      */
     public AllowedDependencies getAllowedDependencies(ApplicationModules modules) {
-        return getAllowedDependencies(modules, it -> Optional.of(AllowedDependency.of(it, this, modules)));
+        return getAllowedDependencies(modules, it -> AllowedDependencies.of(this, it, modules));
     }
 
     /**
-     * @param parser parses a declaration, empty to leave an invalid one out
+     * @param parser parses a declaration, no dependency to leave an invalid one out
      */
-    AllowedDependencies getAllowedDependencies(ApplicationModules modules,
-            Function<String, Optional<AllowedDependency>> parser) {
+    AllowedDependencies getAllowedDependencies(ApplicationModules modules, Function<String, AllowedDependencies> parser) {
         if (!data.restricted()) {
             return AllowedDependencies.open();
         }
-        Stream<AllowedDependency> declared = data.allowedDependencies().stream()
-                .flatMap(it -> parser.apply(it).stream());
-        Stream<AllowedDependency> shared = modules.getSharedModules().stream()
-                .filter(it -> !it.equals(this))
-                .map(AllowedDependency::to);
-        return AllowedDependencies.closed(Stream.concat(declared, shared).distinct().toList());
+        return data.allowedDependencies().stream().map(parser)
+                .reduce(AllowedDependencies.NONE, AllowedDependencies::and)
+                .and(AllowedDependencies.to(modules.getSharedModules().stream().filter(it -> !it.equals(this))));
     }
 
     /**

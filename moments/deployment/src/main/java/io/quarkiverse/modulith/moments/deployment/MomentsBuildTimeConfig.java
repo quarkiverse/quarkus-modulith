@@ -22,7 +22,9 @@ public interface MomentsBuildTimeConfig {
 
     /**
      * Whether the {@code Moments} bean is a {@code TimeMachine}, which shifts time and publishes every event on the way.
-     * Meant for tests and local development, for example in the {@code test} profile:
+     * With the time machine the extension registers no scheduler jobs and does not start the scheduler for them, so
+     * events are only published when the time is shifted, as in Spring Modulith since 2.2. Meant for tests and local
+     * development, for example in the {@code test} profile:
      * {@code %test.quarkus.modulith.moments.enable-time-machine=true}. Spring Modulith:
      * {@code spring.modulith.moments.enable-time-machine}.
      */

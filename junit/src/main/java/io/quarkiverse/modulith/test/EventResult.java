@@ -2,6 +2,8 @@ package io.quarkiverse.modulith.test;
 
 import static java.util.Objects.isNull;
 
+import java.time.Duration;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -14,6 +16,9 @@ import java.util.function.Predicate;
  * @param <T> the result of the stimulus
  */
 public final class EventResult<E, T> {
+
+    private static final String UNEXPECTED_EVENT = "Expected no event of type %s (potentially further constrained using "
+            + "matching clauses above) to be published but found one in %s!";
 
     private final When<T> when;
     private final Class<E> type;
@@ -61,6 +66,30 @@ public final class EventResult<E, T> {
     }
 
     /**
+     * Verifies that no matching event arrives within the wait time (see {@link When#andWaitAtMost(Duration)}). The
+     * absence of an event can only be established by waiting, so a successful call always takes the full wait time.
+     * After {@link StateChangeResult#andExpect(Class)} it does not wait again: no matching event must have been
+     * published so far.
+     *
+     * @throws AssertionError if a matching event was published
+     */
+    public void notToArrive() {
+        notToArriveAndVerifyInternal(result -> {
+        });
+    }
+
+    /**
+     * Verifies that no matching event arrives within the wait time (see {@link When#andWaitAtMost(Duration)}), then
+     * passes the result of the stimulus to the consumer.
+     *
+     * @throws AssertionError if a matching event was published
+     * @see #notToArrive()
+     */
+    public void notToArriveAndVerify(Consumer<T> consumer) {
+        notToArriveAndVerifyInternal(Objects.requireNonNull(consumer, "Consumer must not be null!"));
+    }
+
+    /**
      * Waits for a matching event and verifies the first one.
      */
     public void toArriveAndVerify(Consumer<E> consumer) {
@@ -103,6 +132,22 @@ public final class EventResult<E, T> {
 
     private PublishedEventAssert<E> assertedEvent() {
         return new PublishedEventsAssert(filteredEvents()).contains(type);
+    }
+
+    private void notToArriveAndVerifyInternal(Consumer<T> verifications) {
+        if (isNull(previousResult)) {
+            when.awaitAbsenceInternal(verifications, this::filteredEvents, it -> it.eventOfTypeWasPublished(type),
+                    this::unexpectedEvent);
+            return;
+        }
+        if (filteredEvents().eventOfTypeWasPublished(type)) {
+            throw unexpectedEvent();
+        }
+        verifications.accept(previousResult.stimulusResult());
+    }
+
+    private AssertionError unexpectedEvent() {
+        return new AssertionError(UNEXPECTED_EVENT.formatted(type.getName(), when.scenario().events()));
     }
 
     private void toArriveAndVerifyInternal(Consumer<T> verifications) {

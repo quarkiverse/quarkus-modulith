@@ -26,6 +26,7 @@ import io.quarkiverse.modulith.events.core.FailedCriteria;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.PublicationTargetIdentifier;
 import io.quarkiverse.modulith.events.core.StoredPublication;
+import io.quarkiverse.modulith.events.core.StoredStatus;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
 import io.quarkus.runtime.BlockingOperationControl;
 
@@ -37,6 +38,10 @@ import io.quarkus.runtime.BlockingOperationControl;
  * <p>
  * A node without status, written by Spring Modulith 1.x, has the status {@code COMPLETED} when it has a completion date
  * and {@code FAILED} otherwise, in what it reads as and in every filter on the status.
+ * <p>
+ * An abandoned node has the status {@code ABANDONED} and a completion date, as Spring Modulith 2.2 writes it. A
+ * completed one is any other node with a completion date, whatever its status: Spring Modulith before 2.2 did not
+ * update the status on completion.
  */
 @Singleton
 public class Neo4jEventPublicationRepository implements EventPublicationRepository {
@@ -52,6 +57,13 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
      * the other transaction committed instead of both succeeding.
      */
     private static final String LOCK = " SET p.identifier = p.identifier WITH p ";
+
+    /**
+     * A completed node: a completion date and any status but {@code ABANDONED}, none included.
+     */
+    private static final String COMPLETED = "p.completionDate IS NOT NULL AND (p.status IS NULL OR p.status <> 'ABANDONED')";
+
+    private static final String ABANDONED = "p.status = 'ABANDONED'";
 
     private static final String LAST_PUBLISHED_BEFORE = "coalesce(p.lastResubmissionDate, p.publicationDate) < $before";
 
@@ -73,6 +85,7 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
     private final Neo4jStore store;
     private final String completedLabel;
     private final BooleanSupplier blockingAllowed;
+    private final StoredStatus statuses = new StoredStatus();
 
     @Inject
     public Neo4jEventPublicationRepository(Neo4jStore store) {
@@ -139,6 +152,51 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
         }
     }
 
+    /**
+     * One statement under the node's write lock decides and does everything, so a publication another instance
+     * claimed, is delivering or completed in the meantime is left alone.
+     */
+    @Override
+    public boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        Map<String, Object> parameters = new HashMap<>();
+        parameters.put("identifier", identifier.toString());
+        parameters.put("date", date(abandonmentDate));
+        expectedStatus.ifPresent(status -> parameters.put("expected", status.name()));
+        String match = "MATCH (p:" + LABEL + " {identifier: $identifier})" + LOCK + "WHERE p.completionDate IS NULL "
+                + (expectedStatus.isPresent() ? "AND " + EFFECTIVE_STATUS + " = $expected " : "");
+        CompletionMode completion = store.completion();
+        if (completion == CompletionMode.DELETE) {
+            return count(true, match + "DELETE p RETURN count(p)", parameters) == 1;
+        }
+        if (completion == CompletionMode.ARCHIVE) {
+            return count(true, match + "CREATE (a:" + ARCHIVE_LABEL + ") SET a = properties(p), "
+                    + "a.completionDate = $date, a.status = 'ABANDONED' DELETE p RETURN count(a)", parameters) == 1;
+        }
+        return count(true, match + "SET p.completionDate = $date, p.status = 'ABANDONED' RETURN count(p)",
+                parameters) == 1;
+    }
+
+    @Override
+    public Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return read("MATCH (p:" + LABEL + " {identifier: $identifier}) WHERE p.completionDate IS NULL RETURN p LIMIT 1",
+                Map.of("identifier", identifier.toString())).stream().findFirst();
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications() {
+        return read("MATCH (p:" + completedLabel + ") WHERE " + ABANDONED + RETURN_OLDEST_FIRST, Map.of());
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        return page(completedLabel, ABANDONED, Map.of(), criteria);
+    }
+
+    @Override
+    public int deleteAbandonedPublicationsBefore(Instant instant) {
+        return deleteInBatches(ABANDONED + " AND p.completionDate < $date", Map.of("date", date(instant)));
+    }
+
     @Override
     public void markFailed(UUID identifier) {
         write(tx -> tx.run("MATCH (p:" + LABEL + " {identifier: $identifier}) WHERE p.completionDate IS NULL "
@@ -175,8 +233,7 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
 
     @Override
     public List<TargetEventPublication> findCompletedPublications() {
-        return read("MATCH (p:" + completedLabel + ") WHERE p.completionDate IS NOT NULL" + RETURN_OLDEST_FIRST,
-                Map.of());
+        return read("MATCH (p:" + completedLabel + ") WHERE " + COMPLETED + RETURN_OLDEST_FIRST, Map.of());
     }
 
     /**
@@ -207,7 +264,7 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
 
     @Override
     public List<TargetEventPublication> findCompletedPublications(PageCriteria criteria) {
-        return page(completedLabel, "p.completionDate IS NOT NULL", Map.of(), criteria);
+        return page(completedLabel, COMPLETED, Map.of(), criteria);
     }
 
     @Override
@@ -236,13 +293,13 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
 
     @Override
     public List<TargetEventPublication> findByStatus(Status status) {
-        return read("MATCH (p:" + labelOf(status) + ") WHERE " + EFFECTIVE_STATUS + " = $status" + RETURN_OLDEST_FIRST,
+        return read("MATCH (p:" + labelOf(status) + ") WHERE " + withStatus(status) + RETURN_OLDEST_FIRST,
                 Map.of("status", status.name()));
     }
 
     @Override
     public int countByStatus(Status status) {
-        return count(false, "MATCH (p:" + labelOf(status) + ") WHERE " + EFFECTIVE_STATUS + " = $status RETURN count(p)",
+        return count(false, "MATCH (p:" + labelOf(status) + ") WHERE " + withStatus(status) + " RETURN count(p)",
                 Map.of("status", status.name()));
     }
 
@@ -262,7 +319,7 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
 
     @Override
     public void deleteCompletedPublications() {
-        deleteInBatches("p.completionDate IS NOT NULL", Map.of());
+        deleteInBatches(COMPLETED, Map.of());
     }
 
     @Override
@@ -272,11 +329,11 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
 
     @Override
     public int deleteCompletedPublicationsCompletedBefore(Instant instant) {
-        return deleteInBatches("p.completionDate < $date", Map.of("date", date(instant)));
+        return deleteInBatches(COMPLETED + " AND p.completionDate < $date", Map.of("date", date(instant)));
     }
 
     /**
-     * Deletes the completed nodes matching the condition, at most {@link #DELETE_BATCH_SIZE} per transaction.
+     * Deletes the completed or abandoned nodes matching the condition, at most {@link #DELETE_BATCH_SIZE} per transaction.
      *
      * @return the number of deleted nodes
      */
@@ -320,8 +377,25 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
         return statuses.stream().map(Status::name).sorted().toList();
     }
 
+    /**
+     * Spring Modulith before 2.2 completed a node without updating its status, so every node with a completion date
+     * is completed, unless it is abandoned, and no other status matches it.
+     *
+     * @return the condition that a node has the status {@code $status}
+     */
+    private static String withStatus(Status status) {
+        return switch (status) {
+            case COMPLETED -> COMPLETED;
+            case ABANDONED -> ABANDONED;
+            default -> EFFECTIVE_STATUS + " = $status AND p.completionDate IS NULL";
+        };
+    }
+
+    /**
+     * @return the label of the nodes with the status: completed and abandoned ones are in the archive in archive mode
+     */
     private String labelOf(Status status) {
-        return status == Status.COMPLETED ? completedLabel : LABEL;
+        return status.isTerminal() ? completedLabel : LABEL;
     }
 
     private String serialize(Object event) {
@@ -366,9 +440,17 @@ public class Neo4jEventPublicationRepository implements EventPublicationReposito
         return Optional.of(new StoredPublication(id, eventType, node.get("eventSerialized").asString(),
                 store.serializer(), PublicationTargetIdentifier.of(node.get("listenerId").asString()),
                 node.get("publicationDate").asZonedDateTime().toInstant(), completionDate,
-                status.isNull() ? completionDate.map(date -> Status.COMPLETED).orElse(Status.FAILED)
-                        : Status.valueOf(status.asString()),
+                status(status.isNull() ? null : status.asString(), completionDate),
                 node.get("completionAttempts").asInt(0), instant(node.get("lastResubmissionDate"))));
+    }
+
+    /**
+     * @return the status of a node: abandoned if it says so, completed if it has a completion date, whatever else it
+     *         says, and otherwise what it says, see {@link StoredStatus}
+     */
+    private Status status(String stored, Optional<Instant> completionDate) {
+        Status status = statuses.read(stored, completionDate);
+        return completionDate.isPresent() && status != Status.ABANDONED ? Status.COMPLETED : status;
     }
 
     private void requireBlockingAllowed() {

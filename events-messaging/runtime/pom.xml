@@ -10,7 +10,7 @@
     </parent>
     <artifactId>quarkus-modulith-events-messaging</artifactId>
     <name>Quarkus Modulith - Messaging - Runtime</name>
-    <description>Externalizes module events through Quarkus Messaging (Kafka, RabbitMQ, AMQP 1.0)</description>
+    <description>Externalizes module events through Quarkus Messaging (Kafka, RabbitMQ, AMQP 1.0, Pulsar)</description>
 
     <dependencies>
         <dependency>
@@ -35,6 +35,11 @@
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-messaging-amqp</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-messaging-pulsar</artifactId>
             <optional>true</optional>
         </dependency>
         <dependency>

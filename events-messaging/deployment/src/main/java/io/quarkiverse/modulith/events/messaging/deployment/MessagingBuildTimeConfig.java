@@ -28,17 +28,18 @@ public interface MessagingBuildTimeConfig {
     /**
      * The channel of events whose target has no channel of their own, such as targets computed by expressions. The
      * connector then addresses the target per message: the Kafka topic, the AMQP 1.0 address and, on Quarkus 4, the
-     * RabbitMQ exchange. Without a default channel such events fail to externalize and their publications stay
-     * incomplete.
+     * RabbitMQ exchange. A Pulsar producer writes to one topic, so a Pulsar default channel only takes the targets
+     * that name its topic and fails the others. Without a default channel such events fail to externalize and their
+     * publications stay incomplete.
      */
     Optional<String> defaultChannel();
 
     /**
      * Whether events are sent as JSON written by the {@code EventSerializer}, with the content type
-     * {@code application/json} for RabbitMQ and AMQP 1.0, and Kafka's {@code StringSerializer} as the default value
-     * serializer of the generated channels. Otherwise events are sent as they are and the connector's serializer writes
-     * them. Like Spring Modulith's {@code spring.modulith.events.kafka.enable-json} and
-     * {@code spring.modulith.events.rabbitmq.enable-json}.
+     * {@code application/json} for RabbitMQ and AMQP 1.0, Kafka's {@code StringSerializer} as the default value
+     * serializer and Pulsar's {@code STRING} as the default schema of the generated channels. Otherwise events are
+     * sent as they are and the connector's serializer writes them. Like Spring Modulith's
+     * {@code spring.modulith.events.kafka.enable-json} and {@code spring.modulith.events.rabbitmq.enable-json}.
      */
     @WithDefault("true")
     boolean enableJson();

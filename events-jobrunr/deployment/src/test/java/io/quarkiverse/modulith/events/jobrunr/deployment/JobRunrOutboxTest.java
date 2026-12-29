@@ -147,6 +147,22 @@ class JobRunrOutboxTest {
     }
 
     @Test
+    void failsAJobThatNamesATypeTheApplicationDoesNotExternalizeWithoutReadingTheEvent() {
+        // arrange
+        ExternalizationJobRequest request = new ExternalizationJobRequest(RecordingJobRunrTransport.class.getName(),
+                OrderNoted.class.getName(), "{\"id\":\"n-1\"}");
+
+        // act & assert
+        assertThatThrownBy(() -> handler.run(request)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("The job names the event type " + OrderNoted.class.getName() + ", which is neither an"
+                        + " event type this application externalizes nor a subtype of one, so the event was not read:"
+                        + " delete the job in the JobRunr dashboard");
+
+        // assert
+        assertThat(jobRunrTransport.delivered()).isEmpty();
+    }
+
+    @Test
     void failsAJobOfAnUnknownEventType() {
         // arrange
         ExternalizationJobRequest request = new ExternalizationJobRequest(RecordingJobRunrTransport.class.getName(),

@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
 
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 
@@ -30,10 +31,13 @@ public class ApplicationModulesRuntimeProducer {
         return new ApplicationModules(ModelCodec.decode(read(Thread.currentThread().getContextClassLoader())));
     }
 
+    /**
+     * The model is only read when the {@link ApplicationModulesRuntime} is asked for it, as in Spring Modulith.
+     */
     @Produces
     @Singleton
-    ApplicationModulesRuntime applicationModulesRuntime(ApplicationModules modules, ApplicationRuntime runtime) {
-        return new ApplicationModulesRuntime(modules, runtime);
+    ApplicationModulesRuntime applicationModulesRuntime(Instance<ApplicationModules> modules, ApplicationRuntime runtime) {
+        return new ApplicationModulesRuntime(modules::get, runtime);
     }
 
     static byte[] read(ClassLoader loader) {

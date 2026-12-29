@@ -10,13 +10,15 @@ import java.util.stream.Stream;
 
 /**
  * Finds the externalization annotations of an event type, like Spring Modulith's {@code AnnotationTargetLookup}:
- * Quarkus Modulith's {@link Externalized} and jMolecules' {@code org.jmolecules.event.annotation.Externalized}. The
- * annotations are searched on the type, its superclasses and interfaces, and as meta-annotations. Results are cached
- * per type.
+ * Quarkus Modulith's {@link Externalized}, Spring Modulith's {@code org.springframework.modulith.events.Externalized}
+ * and jMolecules' {@code org.jmolecules.event.annotation.Externalized}. The foreign annotations are recognised by
+ * name, so neither library is needed. The annotations are searched on the type, its superclasses and interfaces, and
+ * as meta-annotations. Results are cached per type.
  */
 final class AnnotationTargetLookup {
 
     static final String JMOLECULES_EXTERNALIZED = "org.jmolecules.event.annotation.Externalized";
+    static final String SPRING_EXTERNALIZED = "org.springframework.modulith.events.Externalized";
 
     private static final ExternalizedTargets TARGETS = new ExternalizedTargets();
 
@@ -61,7 +63,8 @@ final class AnnotationTargetLookup {
     }
 
     private static boolean isSupported(Annotation annotation) {
-        return annotation instanceof Externalized || isJMolecules(annotation);
+        return annotation instanceof Externalized || isJMolecules(annotation)
+                || annotation.annotationType().getName().equals(SPRING_EXTERNALIZED);
     }
 
     private static boolean isJMolecules(Annotation annotation) {

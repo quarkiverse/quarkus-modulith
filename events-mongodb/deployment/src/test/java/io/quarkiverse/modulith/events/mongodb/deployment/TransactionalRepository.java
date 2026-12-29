@@ -148,4 +148,30 @@ public final class TransactionalRepository implements EventPublicationRepository
     public void afterCommit(Runnable action, Consumer<Runnable> afterTransactionCommit) {
         delegate.afterCommit(action, afterTransactionCommit);
     }
+
+    @Override
+    public boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        return QuarkusTransaction.requiringNew()
+                .call(() -> delegate.markAbandoned(identifier, abandonmentDate, expectedStatus));
+    }
+
+    @Override
+    public Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return QuarkusTransaction.requiringNew().call(() -> delegate.findIncompletePublication(identifier));
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications() {
+        return QuarkusTransaction.requiringNew().call(delegate::findAbandonedPublications);
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        return QuarkusTransaction.requiringNew().call(() -> delegate.findAbandonedPublications(criteria));
+    }
+
+    @Override
+    public int deleteAbandonedPublicationsBefore(Instant instant) {
+        return QuarkusTransaction.requiringNew().call(() -> delegate.deleteAbandonedPublicationsBefore(instant));
+    }
 }

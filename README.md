@@ -7,17 +7,17 @@
 [![Version](https://img.shields.io/maven-central/v/io.quarkiverse.modulith/quarkus-modulith?logo=apache-maven&style=flat-square)](https://central.sonatype.com/artifact/io.quarkiverse.modulith/quarkus-modulith)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=flat-square)](https://opensource.org/licenses/Apache-2.0)
 
-Quarkus Modulith brings [Spring Modulith](https://spring.io/projects/spring-modulith) 2.1 to Quarkus. You keep one deployable application, split into modules by package, and the build checks that the modules respect each other's boundaries. Modules talk through events with a transactional outbox, and the build documents the result.
+Quarkus Modulith brings [Spring Modulith](https://spring.io/projects/spring-modulith) 2.2 to Quarkus. You keep one deployable application, split into modules by package, and the build checks that the modules respect each other's boundaries. Modules talk through events with a transactional outbox, and the build documents the result.
 
-The module model is computed from the Jandex index and the class files during the build. Nothing is scanned at runtime, so native executables behave like the JVM. Annotation names, attributes, rule semantics, violation messages and the `event_publication` table match Spring Modulith, and the module annotations are Spring Modulith's own types, so a migration changes few imports. [The migration page](docs/modules/ROOT/pages/spring-modulith.adoc) maps the Spring Modulith 2.1.2 features to their Quarkus counterparts.
+The module model is computed from the Jandex index and the class files during the build. Nothing is scanned at runtime, so native executables behave like the JVM. Annotation names, attributes, rule semantics, violation messages and the `event_publication` table match Spring Modulith, and the module annotations are Spring Modulith's own types, so a migration changes few imports. [The migration page](docs/modules/ROOT/pages/spring-modulith.adoc) maps the Spring Modulith 2.2.0 features to their Quarkus counterparts, and [the parity page](docs/modules/ROOT/pages/spring-modulith-parity.adoc) lists every feature, property and artifact with its status.
 
 ## Features
 
 * **Modules and verification.** Each direct sub-package of the base package is a module (or only annotated packages, or a custom strategy). `@ApplicationModule` (`id`, `displayName`, `allowedDependencies`, `type`), `@NamedInterface` (with propagation), nested modules, shared modules, `@Modulith`/`@Modulithic`, `@PackageInfo` and jMolecules `@Module`. These are Spring Modulith's own annotation types (`spring-modulith-api`, no Spring runtime), so module declarations move over without import changes. The build fails on cycles between closed modules, access to internals, and dependencies `allowedDependencies` does not list. `ApplicationModules.of(App.class).verify()` also works in a plain JUnit test, with ArchUnit and jMolecules rules when they are on the class path.
 * **Runtime model.** An `ApplicationModules` bean read from a compressed resource on first use, `ApplicationModuleInitializer` beans run in module dependency order at startup, and `/q/modulith` with Spring's actuator JSON (dev and test mode, or on explicit opt-in).
 * **Module events.** `@ApplicationModuleListener` runs after the publishing transaction commits, asynchronously, in a new transaction, with `condition`, `propagation`, `readOnlyTransaction` and composed annotations. CDI `AFTER_SUCCESS` observers go through the registry too.
-* **Event publication registry.** Every delivery is stored in the publishing transaction (`PUBLISHED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RESUBMITTED`), with republish on restart, scheduled resubmission, staleness monitoring, `UPDATE`/`DELETE`/`ARCHIVE` completion modes, and multi-instance safety through compare-and-set claims. Stores: Hibernate ORM, JDBC (H2, HSQLDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, v1 and v2 schemas), MongoDB and Neo4j.
-* **Externalization.** `@Externalized` and `EventExternalizationConfiguration`, in module-listener or outbox mode, marked done only after the broker acknowledged: Kafka, RabbitMQ and AMQP 1.0 through Quarkus Messaging, JMS, and JobRunr. Routing expressions are compiled at build time, including the common Spring SpEL forms.
+* **Event publication registry.** Every delivery is stored in the publishing transaction (`PUBLISHED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RESUBMITTED`, `ABANDONED`) as JSON, through Jackson or JSON-B, with republish on restart, scheduled resubmission, abandon policies, staleness monitoring, `UPDATE`/`DELETE`/`ARCHIVE` completion modes, and multi-instance safety through compare-and-set claims. Stores: Hibernate ORM, JDBC (H2, HSQLDB, PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, v1 and v2 schemas), MongoDB and Neo4j.
+* **Externalization.** `@Externalized` and `EventExternalizationConfiguration`, in module-listener or outbox mode, marked done only after the broker acknowledged: Kafka, RabbitMQ, AMQP 1.0 and Apache Pulsar through Quarkus Messaging, JMS, and JobRunr. Routing expressions are compiled at build time, including the common Spring SpEL forms. With several transports every event goes to all of them.
 * **Moments.** `HourHasPassed`, `DayHasPassed`, `WeekHasPassed`, `MonthHasPassed`, `QuarterHasPassed`, `YearHasPassed` (plus seconds and minutes) from the scheduler, and a `TimeMachine` for tests.
 * **Observability.** OpenTelemetry spans around calls into a module and Micrometer counters for module events, with Spring Modulith's names, plus gauges per publication status.
 * **Documentation.** C4 and UML PlantUML diagrams, Mermaid, module canvases and `all-docs.adoc`, written by the build or by `Documenter` in a plain test, with Javadoc from an annotation processor. The Dev UI shows modules, graph, violations, listeners, initializers and incomplete publications with a resubmit action.
@@ -37,7 +37,7 @@ The module model is computed from the Jandex index and the class files during th
 | `quarkus-modulith-events-jdbc` | Registry store on plain JDBC (Agroal), with schemas per database |
 | `quarkus-modulith-events-mongodb` | Registry store on MongoDB |
 | `quarkus-modulith-events-neo4j` | Registry store on Neo4j |
-| `quarkus-modulith-events-messaging` | Externalization through Quarkus Messaging (Kafka, RabbitMQ, AMQP 1.0) |
+| `quarkus-modulith-events-messaging` | Externalization through Quarkus Messaging (Kafka, RabbitMQ, AMQP 1.0, Pulsar) |
 | `quarkus-modulith-events-jms` | Externalization through a Jakarta Messaging `JMSContext` |
 | `quarkus-modulith-events-jobrunr` | Externalization through JobRunr jobs enqueued in the business transaction |
 | `quarkus-modulith-events-tck` | Contract tests for registry stores, with an in-memory store (test scope) |
@@ -56,10 +56,10 @@ The artifacts are published to Maven Central under the group `io.quarkiverse.mod
 
 | Quarkus | Quarkus Modulith | Branch |
 |---|---|---|
-| 4.0 | 2.0.x | `main` |
-| 3.40 | 1.0.x | `1.x` |
+| 4.0 | 2.x | `main` |
+| 3.40 | 1.x | `1.x` |
 
-Import the BOM next to the Quarkus BOM. On Quarkus 3.40, use the Quarkus 3.40 BOM with a 1.0.x version of the extension instead:
+Import the BOM next to the Quarkus BOM. On Quarkus 3.40, use the Quarkus 3.40 BOM with a 1.x version of the extension instead:
 
 ```xml
 <dependencyManagement>
@@ -156,7 +156,7 @@ If the inventory module used a class from `com.acme.shop.order.internal`, for ex
 
 Each violation starts with `- `, followed by one line per reference that causes it.
 
-The full guide is in [docs](docs/modules/ROOT/pages/index.adoc), the public API in [the API page](docs/modules/ROOT/pages/api.adoc), and the migration from Spring Modulith in [the migration page](docs/modules/ROOT/pages/spring-modulith.adoc). [ARCHITECTURE.md](ARCHITECTURE.md) explains how the extension works.
+The full guide is in [docs](docs/modules/ROOT/pages/index.adoc), the public API in [the API page](docs/modules/ROOT/pages/api.adoc), and the migration from Spring Modulith in [the migration page](docs/modules/ROOT/pages/spring-modulith.adoc) and [the parity page](docs/modules/ROOT/pages/spring-modulith-parity.adoc). [ARCHITECTURE.md](ARCHITECTURE.md) explains how the extension works.
 
 ## Building
 

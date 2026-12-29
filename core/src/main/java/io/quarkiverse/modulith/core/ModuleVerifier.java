@@ -22,7 +22,7 @@ import io.quarkiverse.modulith.core.Violation.Kind;
  * <li>nested modules are only reached from their parent and its other nested modules,</li>
  * <li>beans of other modules are not injected into fields.</li>
  * </ol>
- * The messages are the ones Spring Modulith 2.1.2 uses for the same breach.
+ * The messages are the ones Spring Modulith 2.2.0 uses for the same breach.
  */
 final class ModuleVerifier {
 
@@ -64,7 +64,7 @@ final class ModuleVerifier {
     private static Optional<Violation> invalidDeclaration(ApplicationModule module, String declaration,
             ApplicationModules modules) {
         try {
-            AllowedDependency.of(declaration, module, modules);
+            AllowedDependencies.of(module, declaration, modules);
             return Optional.empty();
         } catch (IllegalArgumentException e) {
             return Optional.of(new Violation(Kind.INVALID_DECLARATION, module.getName(), module.getBasePackage(),
@@ -73,15 +73,15 @@ final class ModuleVerifier {
     }
 
     /**
-     * @return the declaration as grant, empty if it names an unknown module or interface, which
+     * @return the dependencies the declaration stands for, none if it names an unknown module or interface, which
      *         {@link #invalidDeclarations(ApplicationModules)} reports
      */
-    private static Optional<AllowedDependency> validDeclaration(ApplicationModule module, String declaration,
+    private static AllowedDependencies validDeclaration(ApplicationModule module, String declaration,
             ApplicationModules modules) {
         try {
-            return Optional.of(AllowedDependency.of(declaration, module, modules));
+            return AllowedDependencies.of(module, declaration, modules);
         } catch (IllegalArgumentException e) {
-            return Optional.empty();
+            return AllowedDependencies.NONE;
         }
     }
 

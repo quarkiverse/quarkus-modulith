@@ -211,7 +211,9 @@ public interface EventExternalizationConfiguration {
         <T> Router route(Class<T> type, Function<T, RoutingTarget> router);
 
         /**
-         * Sets the key of the events of the given type, keeping the target the routing registered so far gives.
+         * Sets the key of the events of the given type, keeping the target the routing registered so far gives. The
+         * key is event data, so it is taken literally: a value that starts with {@code #{} or <code>{</code> is sent
+         * as it is and never evaluated as an expression, see {@link RoutingTarget#withLiteralKey(String)}.
          */
         <T> Router routeKey(Class<T> type, Function<T, String> key);
 

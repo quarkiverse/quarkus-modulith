@@ -68,9 +68,9 @@ public class ModulithFlywayCustomizer implements FlywayConfigurationCustomizer {
                 .baselineVersion(BASELINE)
                 .baselineOnMigrate(true)
                 .callbacks(Stream.concat(Arrays.stream(configuration.getCallbacks()),
-                        Stream.of(new ModuleMigrations(modules.identifiers(), locations, resources, classes, filters)))
+                        Stream.of(new ModuleMigrations(modules, locations, resources, classes, filters)))
                         .toArray(Callback[]::new));
-        MigrationLocations.narrow(configuration, resources, classes);
+        MigrationLocations.narrow(configuration, resources, classes, List.of());
     }
 
     private static void checkLocations(Location[] locations) {
@@ -83,7 +83,7 @@ public class ModulithFlywayCustomizer implements FlywayConfigurationCustomizer {
     }
 
     private void checkHistoryTables(String table) {
-        List<String> tooLong = modules.identifiers().stream().map(module -> table + "_" + module)
+        List<String> tooLong = modules.identifiers().stream().map(module -> MigrationLocations.table(table, module))
                 .filter(name -> name.length() > MAX_TABLE_NAME).toList();
         if (!tooLong.isEmpty()) {
             throw new IllegalStateException("The Flyway history tables " + tooLong + " have more than "

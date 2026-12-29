@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
 import org.jboss.jandex.MethodInfo;
@@ -24,6 +23,7 @@ import io.quarkiverse.modulith.docs.ModuleType;
 import io.quarkiverse.modulith.docs.Stereotype;
 import io.quarkiverse.modulith.docs.TypeNames;
 import io.quarkiverse.modulith.observability.ModuleInvocation;
+import io.quarkiverse.modulith.observability.deployment.ParameterTypes.Declaring;
 import io.quarkiverse.modulith.observability.runtime.ObservedModules;
 
 /**
@@ -37,13 +37,26 @@ final class ObservedTypes {
     static final String EVENT_LISTENER = "event-listener";
     static final String BEAN = "bean";
     static final DotName PRODUCES = DotName.createSimple("jakarta.enterprise.inject.Produces");
+    /**
+     * The methods Spring's {@code ReflectionUtils.isObjectMethod} tells apart by their signature, wherever they are
+     * declared.
+     */
+    static final Set<String> OBJECT_METHODS = Set.of("equals(java.lang.Object)", "hashCode()", "toString()");
+    private static final DotName OBJECT = DotName.createSimple(Object.class.getName());
 
     private final DocumentationModel model;
     private final IndexView index;
+    private final IndexView types;
 
-    ObservedTypes(DocumentationModel model, IndexView index) {
+    /**
+     * @param index the application classes, whose methods are observed
+     * @param types knows the type parameters of every class a parameter type may name, the classes of the JDK and of
+     *        libraries included
+     */
+    ObservedTypes(DocumentationModel model, IndexView index, IndexView types) {
         this.model = model;
         this.index = index;
+        this.types = types;
     }
 
     ObservedTypesBuildItem compute() {
@@ -107,13 +120,16 @@ final class ObservedTypes {
         Set<String> seen = new LinkedHashSet<>();
         String beanClass = bean.type().name();
         String type = TypeNames.abbreviate(beanClass, module.getBasePackage());
-        for (ClassInfo current = index.getClassByName(DotName.createSimple(beanClass)); Objects.nonNull(current)
-                && !current.name().toString().equals(Object.class.getName()); current = superclass(current)) {
-            for (MethodInfo method : current.methods()) {
+        ParameterTypes parameterTypes = new ParameterTypes(types, module.getBasePackage());
+        for (Declaring declaring = Optional.ofNullable(index.getClassByName(DotName.createSimple(beanClass)))
+                .map(ParameterTypes::bean).orElse(null); Objects.nonNull(declaring)
+                        && !OBJECT.equals(declaring.type().name()); declaring = superclass(parameterTypes, declaring)) {
+            Declaring current = declaring;
+            for (MethodInfo method : current.type().methods()) {
                 String signature = signature(method);
                 if (isBusinessMethod(method) && seen.add(signature)) {
                     String parameters = method.parameterTypes().stream()
-                            .map(it -> render(it, module.getBasePackage()))
+                            .map(it -> parameterTypes.render(it, method, current))
                             .collect(Collectors.joining(", ", "(", ")"));
                     ModuleInvocation invocation = new ModuleInvocation(module.getName(), module.getDisplayName(),
                             method.name(), isListener(bean, method) ? EVENT_LISTENER : BEAN,
@@ -125,18 +141,21 @@ final class ObservedTypes {
         return rows;
     }
 
-    private ClassInfo superclass(ClassInfo type) {
-        return Optional.ofNullable(type.superName()).map(index::getClassByName).orElse(null);
+    private Declaring superclass(ParameterTypes parameterTypes, Declaring type) {
+        return Optional.ofNullable(type.type().superName()).map(index::getClassByName)
+                .map(it -> parameterTypes.superclass(type, it)).orElse(null);
     }
 
     /**
      * @return whether calls of the method are observed: not constructors, private, static, synthetic or producer
-     *         methods, which are framework calls rather than calls into the module
+     *         methods, which are framework calls rather than calls into the module, and not {@code equals(Object)},
+     *         {@code hashCode()} and {@code toString()}, which Spring Modulith leaves out as well
      */
     private static boolean isBusinessMethod(MethodInfo method) {
         int flags = method.flags();
         return !method.isConstructor() && !method.isStaticInitializer() && !Modifier.isPrivate(flags)
-                && !Modifier.isStatic(flags) && !method.isSynthetic() && !method.hasDeclaredAnnotation(PRODUCES);
+                && !Modifier.isStatic(flags) && !method.isSynthetic() && !method.hasDeclaredAnnotation(PRODUCES)
+                && !OBJECT_METHODS.contains(signature(method));
     }
 
     private static boolean isListener(ModuleBean bean, MethodInfo method) {
@@ -159,21 +178,5 @@ final class ObservedTypes {
             return binaryName(type.asArrayType().elementType()) + "[]".repeat(type.asArrayType().deepDimensions());
         }
         return type.name().toString();
-    }
-
-    /**
-     * @return the type abbreviated like Spring Modulith renders parameters: module types relative to the module, other
-     *         types abbreviated, type arguments included
-     */
-    static String render(Type type, String basePackage) {
-        return switch (type.kind()) {
-            case ARRAY -> render(type.asArrayType().elementType(), basePackage)
-                    + "[]".repeat(type.asArrayType().deepDimensions());
-            case PARAMETERIZED_TYPE -> TypeNames.abbreviate(type.name().toString(), basePackage, true)
-                    + type.asParameterizedType().arguments().stream().map(it -> render(it, basePackage))
-                            .collect(Collectors.joining(", ", "<", ">"));
-            case WILDCARD_TYPE, TYPE_VARIABLE, UNRESOLVED_TYPE_VARIABLE, TYPE_VARIABLE_REFERENCE -> "?";
-            default -> TypeNames.abbreviate(type.name().toString(), basePackage, true);
-        };
     }
 }

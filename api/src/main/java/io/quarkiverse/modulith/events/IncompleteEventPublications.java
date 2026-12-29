@@ -6,7 +6,12 @@ import java.util.function.Predicate;
 
 /**
  * Access to publications that have not completed yet, to submit them again.
+ *
+ * @deprecated since 2.2.0, as in Spring Modulith 2.2: use {@link FailedEventPublications}, which submits the failed
+ *             publications again and leaves those still being delivered alone. This type stays available in every
+ *             2.x version.
  */
+@Deprecated(since = "2.2.0")
 public interface IncompleteEventPublications {
 
     List<EventPublication> findIncompletePublications();

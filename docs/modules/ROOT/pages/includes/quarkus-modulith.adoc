@@ -175,6 +175,90 @@ endif::add-copy-button-to-env-var[]
 a|`hidden`, `visible`
 |`+++hidden+++`
 
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-diagram-skin-params-name]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-diagram-skin-params-name[`+++quarkus.modulith.docs.diagram.skin-params."name"+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.docs.diagram.skin-params."name"+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+PlantUML skin parameters added to every diagram, Spring Modulith's `DiagramOptions.withSkinParam`: `quarkus.modulith.docs.diagram.skin-params.linetype=ortho` writes `linetype ortho` into the `skinparam` block.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_DIAGRAM_SKIN_PARAMS__NAME_+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_DOCS_DIAGRAM_SKIN_PARAMS__NAME_+++`
+endif::add-copy-button-to-env-var[]
+--
+|Map<String,String>
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-diagram-target-file-name]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-diagram-target-file-name[`+++quarkus.modulith.docs.diagram.target-file-name+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.docs.diagram.target-file-name+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The file name pattern of the diagrams, with a `%s` placeholder for the module identifier, Spring Modulith's `DiagramOptions.withTargetFileName`. `module-%s.puml` when not set. As in Spring Modulith, the diagram of all modules is then written to the pattern itself, unformatted. A file name, not a path: it must not contain `/` or `++\++`.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_DIAGRAM_TARGET_FILE_NAME+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_DOCS_DIAGRAM_TARGET_FILE_NAME+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-diagram-exclusions]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-diagram-exclusions[`+++quarkus.modulith.docs.diagram.exclusions+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.docs.diagram.exclusions+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The identifiers of the modules left out of every diagram, Spring Modulith's `DiagramOptions.withExclusions`. An identifier that names no module fails the build.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_DIAGRAM_EXCLUSIONS+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_DOCS_DIAGRAM_EXCLUSIONS+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-diagram-target-only]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-diagram-target-only[`+++quarkus.modulith.docs.diagram.target-only+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.docs.diagram.target-only+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The identifiers of the modules drawn as targets only, without their own outgoing relationships, Spring Modulith's `DiagramOptions.withTargetOnly`. An identifier that names no module fails the build.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_DIAGRAM_TARGET_ONLY+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_DOCS_DIAGRAM_TARGET_ONLY+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-canvas-groupings]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-canvas-groupings[`+++quarkus.modulith.docs.canvas.groupings+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.modulith.docs.canvas.groupings+++[]
@@ -254,6 +338,27 @@ Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_CANVAS_A
 endif::add-copy-button-to-env-var[]
 ifndef::add-copy-button-to-env-var[]
 Environment variable: `+++QUARKUS_MODULITH_DOCS_CANVAS_API_BASE+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-docs-canvas-target-file-name]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-docs-canvas-target-file-name[`+++quarkus.modulith.docs.canvas.target-file-name+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.docs.canvas.target-file-name+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The file name pattern of the canvases, with a `%s` placeholder for the module identifier, Spring Modulith's `CanvasOptions.withTargetFileName`. `module-%s.adoc` when not set. A file name, not a path: it must not contain `/` or `++\++`.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_DOCS_CANVAS_TARGET_FILE_NAME+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_DOCS_CANVAS_TARGET_FILE_NAME+++`
 endif::add-copy-button-to-env-var[]
 --
 |string
@@ -342,6 +447,48 @@ endif::add-copy-button-to-env-var[]
 --
 a|`standalone`, `direct-dependencies`, `all-dependencies`
 |`+++standalone+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-test-bootstrap-dependencies]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-test-bootstrap-dependencies[`+++quarkus.modulith.test.bootstrap-dependencies+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.test.bootstrap-dependencies+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Which dependencies of the module under test the bootstrap modes `direct-dependencies` and `all-dependencies` follow. `all` starts every module the module under test refers to, whatever the kind of the reference. `components` only starts the modules whose beans the beans of the module under test inject, as Spring Modulith does: a module whose events the module under test only listens to is not started.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_TEST_BOOTSTRAP_DEPENDENCIES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_TEST_BOOTSTRAP_DEPENDENCIES+++`
+endif::add-copy-button-to-env-var[]
+--
+a|`all`, `components`
+|`+++all+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-test-restrict-entities]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-test-restrict-entities[`+++quarkus.modulith.test.restrict-entities+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.test.restrict-entities+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Set by `ApplicationModuleTestProfile` when it restricted `quarkus.hibernate-orm.packages` to the packages of the started modules (`restrictEntities`). The build of the module test then fails if these packages do not cover the modules it starts, which means that the profile and the build see different module models. Not meant to be set by hand.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_TEST_RESTRICT_ENTITIES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_TEST_RESTRICT_ENTITIES+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++false+++`
 
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-test-extra-modules]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-test-extra-modules[`+++quarkus.modulith.test.extra-modules+++`]##
 ifdef::add-copy-button-to-config-props[]
@@ -825,6 +972,27 @@ endif::add-copy-button-to-env-var[]
 --
 |boolean
 |`+++false+++`
+
+a| [[quarkus-modulith_quarkus-modulith-test-published-events-packages]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-test-published-events-packages[`+++quarkus.modulith.test.published-events-packages+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.test.published-events-packages+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Additional package prefixes whose events the `PublishedEvents` and `Scenario` of a test record, besides those of the application's base package and of Quarkus Modulith Moments (`io.quarkiverse.modulith.moments`). A prefix matches the package itself and its sub-packages. Use it for the events of libraries.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_TEST_PUBLISHED_EVENTS_PACKAGES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_TEST_PUBLISHED_EVENTS_PACKAGES+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
 
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith_quarkus-modulith-spring-annotations-enabled]] [.property-path]##link:#quarkus-modulith_quarkus-modulith-spring-annotations-enabled[[.line-through]#`+++quarkus.modulith.spring-annotations.enabled+++`#]##
 ifdef::add-copy-button-to-config-props[]

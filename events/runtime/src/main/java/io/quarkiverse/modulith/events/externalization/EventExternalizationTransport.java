@@ -7,7 +7,12 @@ import io.quarkiverse.modulith.events.RoutingTarget;
 
 /**
  * Sends externalized events to a broker. Each transport extension (Quarkus Messaging, JMS) provides one CDI bean of
- * this type, like Spring Modulith's broker-specific externalizers. An application may declare its own bean instead.
+ * this type, like Spring Modulith's broker-specific externalizers. An application may declare its own bean instead,
+ * which replaces the beans of the extensions.
+ * <p>
+ * When CDI would find several beans ambiguous, for example with two transport extensions and no bean of the
+ * application, or with two beans of the application, every event is sent through all of them and counts as sent once
+ * every one acknowledged it. An {@code @Alternative} with the highest {@code @Priority} still wins alone.
  */
 @FunctionalInterface
 public interface EventExternalizationTransport {

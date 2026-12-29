@@ -19,8 +19,9 @@ import io.quarkiverse.modulith.events.externalization.impl.RoutingExpression;
 
 /**
  * Resolves the expressions of a routing target against the original event, like Spring Modulith's
- * {@code BrokerRouting}. Expressions are compiled at build time from the {@code Externalized} annotations and found by
- * the type that declares them, so that a mapping applied later cannot change the routing.
+ * {@code BrokerRouting}. Expressions are compiled at build time from the {@code Externalized} annotations, and from the
+ * annotations listed in {@code quarkus.modulith.events.externalization.routing-annotations}, and found by the type that
+ * declares them, so that a mapping applied later cannot change the routing.
  */
 @Singleton
 public class RoutingResolver {
@@ -34,7 +35,8 @@ public class RoutingResolver {
     final Map<Class<?>, Map<String, Optional<RoutingExpression>>> found = new ConcurrentHashMap<>();
 
     /**
-     * @return the target with its expressions evaluated, the target itself when it has none
+     * @return the target with its expressions evaluated, the target itself when it has none. A key set with
+     *         {@link RoutingTarget#withLiteralKey(String)} is kept as it is, and the key of the result is literal.
      * @throws IllegalStateException if an expression was not compiled or the target evaluates to {@code null}
      */
     public RoutingTarget resolve(RoutingTarget target, Object event) {
@@ -46,8 +48,10 @@ public class RoutingResolver {
             throw new IllegalStateException("Evaluation of target expression " + target.getTarget()
                     + " must not result in null or blank for an event of type " + event.getClass().getName());
         }
-        Optional<String> key = target.getKey().map(declared -> evaluate(declared, event));
-        return RoutingTarget.forTarget(resolvedTarget).withKey(key.orElse(null));
+        Optional<String> key = target.getKey()
+                .map(declared -> target.hasKeyExpression() ? evaluate(declared, event) : declared);
+        // the resolved key is event data, whatever it starts with
+        return RoutingTarget.forTarget(resolvedTarget).withLiteralKey(key.orElse(null));
     }
 
     private String evaluate(String part, Object event) {
@@ -57,7 +61,9 @@ public class RoutingResolver {
         return compiled(event.getClass(), part)
                 .orElseThrow(() -> new IllegalStateException("Routing expression " + part + " for an event of type "
                         + event.getClass().getName() + " was not compiled at build time. Only expressions declared"
-                        + " in @Externalized annotations are compiled"))
+                        + " in @Externalized annotations and in the annotations listed in"
+                        + " quarkus.modulith.events.externalization.routing-annotations are compiled. Set a key"
+                        + " computed from the event with RoutingTarget.withLiteralKey"))
                 .evaluate(event);
     }
 

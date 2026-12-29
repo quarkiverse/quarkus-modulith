@@ -1,5 +1,6 @@
 package io.quarkiverse.modulith.events.registry;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -26,5 +27,10 @@ public class DefaultAbandonedEventPublications implements AbandonedEventPublicat
     @Override
     public int deletePublications(Predicate<EventPublication> filter) {
         return registry.deleteAbandoned(filter);
+    }
+
+    @Override
+    public int deletePublicationsOlderThan(Duration duration) {
+        return registry.deleteAbandonedOlderThan(duration);
     }
 }

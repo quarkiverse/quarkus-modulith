@@ -10,13 +10,16 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Predicate;
 
 import io.quarkiverse.modulith.core.ApplicationModule;
+import io.quarkiverse.modulith.core.ApplicationModuleIdentifier;
 import io.quarkiverse.modulith.core.ApplicationModules;
+import io.quarkiverse.modulith.core.JavaPackages;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
@@ -140,6 +143,23 @@ public final class ModuleTestExecution implements Iterable<ApplicationModule> {
     }
 
     /**
+     * @return the base packages of the started modules, sorted. Spring Modulith's {@code getBasePackages()}, whose
+     *         name is taken by {@link #getBasePackages()}
+     */
+    public JavaPackages getBootstrapPackages() {
+        return new JavaPackages(includedModules().stream().map(ApplicationModule::getJavaPackage).toList());
+    }
+
+    /**
+     * @return whether the module with the given identifier was started
+     * @throws NullPointerException if the identifier is {@code null}
+     */
+    public boolean isIncludedInExecution(ApplicationModuleIdentifier identifier) {
+        Objects.requireNonNull(identifier, "ApplicationModuleIdentifier must not be null!");
+        return includedModules().stream().map(ApplicationModule::getIdentifier).anyMatch(identifier::equals);
+    }
+
+    /**
      * @return whether the module with the given identifier was started
      */
     public boolean isIncludedInExecution(String moduleName) {
@@ -159,6 +179,14 @@ public final class ModuleTestExecution implements Iterable<ApplicationModule> {
      */
     public void verify() {
         modules.verify();
+    }
+
+    /**
+     * Throws {@link io.quarkiverse.modulith.core.Violations} if the dependencies of the module under test break the
+     * module rules. Unlike {@link #verify()}, it does not look at the other modules.
+     */
+    public void verifyModule() {
+        module.verifyDependencies(modules);
     }
 
     @Override

@@ -14,14 +14,14 @@ Add `quarkus-modulith-observability` to observe module invocations and events li
 
 == Spans of module invocations
 
-With `quarkus-opentelemetry`, every call into a module from outside it opens a span. Calls between beans of the same module are not observed again. The observed beans are the ones Spring Modulith observes, decided at build time: REST resources, event listeners for other modules' events, beans whose class or a supertype is exposed, messaging endpoints, and the implementations of REST Data with Panache resources (Spring Modulith observes Spring Data REST repositories).
+With `quarkus-opentelemetry`, every call into a module from outside it opens a span. Calls between beans of the same module are not observed again, and neither are `equals(Object)`, `hashCode()` and `toString()`, which Spring Modulith leaves out as well. The observed beans are the ones Spring Modulith observes, decided at build time: REST resources, event listeners for other modules' events, beans whose class or a supertype is exposed, messaging endpoints, and the implementations of REST Data with Panache resources (Spring Modulith observes Spring Data REST repositories).
 
 [cols="1,2"]
 |===
 |Span |Value
 
 |name
-|`<module name> > <abbreviated type>.<method>(<parameter types>)`, Spring Modulith's contextual name, for example `Orders > c.a.o.OrderService.place(j.l.String)`
+|`<module name> > <abbreviated type>.<method>(<parameter types>)`, Spring Modulith's contextual name, for example `Orders > c.a.o.OrderService.place(j.l.String)`. Parameter types are written as Spring Modulith 2.2.0 writes them: type arguments in angle brackets (`j.u.List<j.l.String>`), a wildcard or type variable as its bound (`j.u.List<j.l.Number>` for `List<? extends Number>` and for `List<T>` with `T extends Number`), `?` when there is no bound, and arrays without the type arguments of their elements (`j.u.List[]`)
 
 |`module.identifier`
 |the module identifier
@@ -38,7 +38,29 @@ With `quarkus-opentelemetry`, every call into a module from outside it opens a s
 
 Failures, exceptions and errors alike, record the throwable and set the span status to error. Every span started inside a module invocation, for example a database or HTTP client span, gets the `module.identifier` attribute too, like Spring Modulith's `ModuleIdentifierPassingObservationFilter`.
 
-`ModulithSpanCustomizer` beans change the spans before they start, the counterpart of `ModulithObservationConvention`.
+The server span of an HTTP or gRPC request gets `module.identifier`, `module.name` and `module.invocation-type` of the first module the request enters while the server span is the current span, like the root observation in Spring Modulith, so requests can be searched and grouped by module without looking at their child spans. Only a server span that is the entry of the trace in this application is tagged (its parent is remote or absent), and `module.method` stays on the module span.
+
+=== Changing names and tags
+
+A bean implementing `ModulithObservationConvention` replaces the name of the timer, the name of the spans and the low and high cardinality key values of both, the counterpart of Spring Modulith's `ModulithObservationConvention`. Every method has a default that returns the Spring Modulith value, so override only what changes:
+
+[source,java]
+----
+@Singleton
+public class TenantConvention implements ModulithObservationConvention {
+
+    @Override
+    public Map<String, String> getLowCardinalityKeyValues(ModuleInvocation invocation) {
+        Map<String, String> keyValues = new HashMap<>(invocation.lowCardinalityKeyValues());
+        keyValues.put("tenant.tier", "gold");
+        return keyValues;
+    }
+}
+----
+
+Low cardinality key values become the tags of the timer and attributes of the span, high cardinality ones attributes of the span only. One convention is allowed: a second bean fails the build as an ambiguous dependency. A convention that returns `null`, or a `null` key or value, is a failure of the observability (see below). The key values the server span gets are always the default ones.
+
+`ModulithSpanCustomizer` beans still change the spans before they start, after the convention, and there can be several.
 
 A failure of the observability itself, for example a customizer that throws, never fails the call: the call runs unobserved, the failure is logged as a warning once per kind (repetitions at debug level), and the current module and the OpenTelemetry context of the thread are restored as before the call.
 
@@ -59,6 +81,10 @@ With `quarkus-micrometer`:
 |timer
 |`module.identifier`, `module.name`, `module.invocation-type`, `error`
 
+|`module.invocations.active`
+|long task timer, off by default
+|`module.identifier`, `module.name`, `module.invocation-type`: the module invocations that are running, with `quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer=true`
+
 |`module.events.published`
 |counter
 |`event_type` (`<module>.<SimpleTypeName>`), `module_identifier`, `module_name`
@@ -69,8 +95,10 @@ With `quarkus-micrometer`:
 
 |`modulith.event.publications`
 |gauge, Quarkus extra
-|`status`: the number of publications per status in the event publication store
+|`status`: the number of publications per status in the event publication store, `abandoned` included since 2.2
 |===
+
+The active timer is the long task timer Micrometer's observation handler adds in a Spring application. Spring Boot 4.2, which Spring Modulith 2.2.0 builds on, leaves it out unless `management.metrics.observations.include-active-long-task-timer=true`, and so does Quarkus Modulith.
 
 The `event_type`, `module_identifier` and `module_name` tags are the ones Spring Modulith's `ModuleEventListener` writes: the lower-cased constant names of `ModulithMetrics.LowKeys`, not their `module.event.type`, `module.identifier` and `module.name` key names.
 
@@ -78,7 +106,7 @@ The publication gauges exist when an event publication store is present. A backg
 
 `ModulithEventMetricsCustomizer` beans add tags to the per type counters or replace them, through `ModulithEventMetrics.customize`, as in Spring Modulith.
 
-Events are counted through one observer per module event type, registered at build time, so the application keeps no observer of `Object`. A type whose supertype is also a module event type, for example the implementations of an event interface that a listener observes, gets no observer of its own, so each event is counted once. A failure while counting, for example in a `ModulithEventMetricsCustomizer`, is logged (once per event type as a warning) and never fails the publication of the event.
+Events are counted through one observer per module event type, registered at build time, so the application keeps no observer of `Object`. A type whose supertype is also a module event type, for example the implementations of an event interface that a listener observes, gets no observer of its own, so each event is counted once. The module event types are the ones an `Event<T>` injection point, an observer or a jMolecules domain event marker names, with or without a listener. An event of another type of a module, which can only be fired through `Event<Object>` or `BeanManager.getEvent()`, is not counted, while Spring Modulith's listener of every application event counts it. A failure while counting, for example in a `ModulithEventMetricsCustomizer`, is logged (once per event type as a warning) and never fails the publication of the event.
 
 == Turning it off
 

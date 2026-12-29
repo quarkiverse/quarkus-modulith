@@ -60,6 +60,10 @@ public class CompileEvent extends BaseWithHidden implements Labeled {
         return secret;
     }
 
+    public void reset() {
+        secret = null;
+    }
+
     String local() {
         return "local";
     }

@@ -16,9 +16,14 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import org.springframework.modulith.events.jdbc.SpringModulithWriter;
 
+import io.quarkiverse.modulith.events.AbandonPolicy;
+import io.quarkiverse.modulith.events.AbandonedEventPublications;
+import io.quarkiverse.modulith.events.CompletedEventPublications;
 import io.quarkiverse.modulith.events.EventPublication;
 import io.quarkiverse.modulith.events.EventPublication.Status;
+import io.quarkiverse.modulith.events.FailedEventPublications;
 import io.quarkiverse.modulith.events.IncompleteEventPublications;
+import io.quarkiverse.modulith.events.ResubmissionOptions;
 import io.quarkiverse.modulith.it.order.events.OrderPlaced;
 import io.quarkus.test.junit.QuarkusTest;
 
@@ -30,6 +35,15 @@ public class SpringModulithMigrationTest {
 
     @Inject
     IncompleteEventPublications incomplete;
+
+    @Inject
+    FailedEventPublications failed;
+
+    @Inject
+    CompletedEventPublications completed;
+
+    @Inject
+    AbandonedEventPublications abandoned;
 
     @Test
     void readsAndResubmitsAPublicationWrittenBySpringModulith() {
@@ -48,7 +62,7 @@ public class SpringModulithMigrationTest {
             assertThat(p.getEventType()).isEqualTo(OrderPlaced.class.getName());
             assertThat(p.getEvent()).isEqualTo(event);
             assertThat(p.getStatus()).isEqualTo(Status.PUBLISHED);
-            assertThat(p.getCompletionAttempts()).as("Spring Modulith 2.1.2 stores new publications with one attempt")
+            assertThat(p.getCompletionAttempts()).as("Spring Modulith 2.2.0 stores new publications with one attempt")
                     .isEqualTo(1);
         });
         assertThat(submitted).isEqualTo(1);
@@ -57,5 +71,57 @@ public class SpringModulithMigrationTest {
             assertThat(SpringModulithWriter.describe(dataSource))
                     .contains("notification.order-confirmation=COMPLETED");
         });
+    }
+
+    @Test
+    void takesAPublicationSpringModulithAbandonedAsAbandoned() {
+        // arrange
+        OrderPlaced event = new OrderPlaced("spring-abandoned-1", "sku-1", 1);
+        UUID id = SpringModulithWriter.storeAbandoned(dataSource, event, "notification.order-confirmation");
+
+        // act
+        List<EventPublication> found = abandoned.findAll().stream().filter(p -> p.getIdentifier().equals(id)).toList();
+        boolean amongCompleted = completed.findAll().stream().anyMatch(p -> p.getIdentifier().equals(id));
+        boolean amongIncomplete = incomplete.findIncompletePublications().stream()
+                .anyMatch(p -> p.getIdentifier().equals(id));
+        int submitted = incomplete.resubmitIncompletePublications(p -> p.getIdentifier().equals(id));
+        int submittedAsFailed = failed.resubmit(ResubmissionOptions.defaults()
+                .withFilter(p -> p.getIdentifier().equals(id)));
+        int deletedAsCompleted = completed.deletePublications(p -> p.getIdentifier().equals(id));
+
+        // assert
+        assertThat(found).singleElement().satisfies(p -> {
+            assertThat(p.getStatus()).isEqualTo(Status.ABANDONED);
+            assertThat(p.getEvent()).isEqualTo(event);
+            assertThat(p.getListenerId()).isEqualTo("notification.order-confirmation");
+            assertThat(p.getCompletionDate()).as("the instant Spring Modulith abandoned it").isPresent();
+        });
+        assertThat(amongCompleted).isFalse();
+        assertThat(amongIncomplete).isFalse();
+        assertThat(submitted).isZero();
+        assertThat(submittedAsFailed).isZero();
+        assertThat(deletedAsCompleted).isZero();
+        given().get("/notifications/spring-abandoned-1").then().body(equalTo("false"));
+        assertThat(SpringModulithWriter.findByStatus(dataSource, "ABANDONED")).contains(id);
+    }
+
+    @Test
+    void springModulithTakesAPublicationAbandonedHereAsAbandoned() {
+        // arrange
+        OrderPlaced event = new OrderPlaced("quarkus-abandoned-1", "sku-1", 1);
+        UUID id = SpringModulithWriter.storeFailed(dataSource, event, "notification.order-confirmation");
+
+        // act
+        int abandonedHere = failed.applyAbandonPolicy(
+                p -> p.getIdentifier().equals(id) ? AbandonPolicy.Decision.ABANDON : AbandonPolicy.Decision.RETAIN);
+
+        // assert
+        assertThat(abandonedHere).isEqualTo(1);
+        assertThat(SpringModulithWriter.findByStatus(dataSource, "ABANDONED")).contains(id);
+        assertThat(SpringModulithWriter.findCompleted(dataSource)).doesNotContain(id);
+        assertThat(SpringModulithWriter.findIncomplete(dataSource)).doesNotContain(id);
+        assertThat(abandoned.findAll()).extracting(EventPublication::getIdentifier).contains(id);
+        assertThat(abandoned.deletePublications(p -> p.getIdentifier().equals(id))).isEqualTo(1);
+        assertThat(SpringModulithWriter.findByStatus(dataSource, "ABANDONED")).doesNotContain(id);
     }
 }

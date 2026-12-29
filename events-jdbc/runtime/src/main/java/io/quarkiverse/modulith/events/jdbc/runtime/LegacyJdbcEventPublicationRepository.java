@@ -21,7 +21,8 @@ import io.quarkiverse.modulith.events.core.TargetEventPublication;
  * The JDBC event publication repository for the legacy table structure (Spring Modulith's version 1 schema, selected
  * with {@code quarkus.modulith.events.jdbc.use-legacy-structure=true}). The table has no status, completion attempts or
  * resubmission date, so, as in Spring Modulith, incomplete publications read as {@code PUBLISHED}, failures are not
- * recorded and no publication is found as failed. A claim only checks that the publication is incomplete, so two
+ * recorded, no publication is found as failed and none is marked abandoned. A claim only checks that the publication is
+ * incomplete, so two
  * instances can claim the same publication: use the version 2 structure with several instances. Each call joins the
  * caller's transaction or runs in its own.
  */
@@ -43,7 +44,7 @@ public class LegacyJdbcEventPublicationRepository extends AbstractJdbcEventPubli
 
     @Inject
     public LegacyJdbcEventPublicationRepository(JdbcStore store) {
-        super(store, COLUMNS, COMPLETE, ARCHIVE);
+        super(store, COLUMNS, "COMPLETION_DATE IS NOT NULL", COMPLETE, ARCHIVE);
         String table = settings.table();
         this.sqlInsert = "INSERT INTO " + table + " (ID, EVENT_TYPE, LISTENER_ID, PUBLICATION_DATE, SERIALIZED_EVENT, "
                 + "COMPLETION_DATE) VALUES (?, ?, ?, ?, ?, ?)";

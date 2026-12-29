@@ -24,6 +24,8 @@ import io.quarkiverse.modulith.docs.Stereotype;
 import io.quarkiverse.modulith.docs.metadata.DocumentationSource;
 import io.quarkiverse.modulith.observability.ModuleInvocation;
 import io.quarkiverse.modulith.observability.deployment.types.a.Base;
+import io.quarkiverse.modulith.observability.deployment.types.a.Bound;
+import io.quarkiverse.modulith.observability.deployment.types.a.GenericBase;
 import io.quarkiverse.modulith.observability.deployment.types.a.Listener;
 import io.quarkiverse.modulith.observability.deployment.types.a.Other;
 import io.quarkiverse.modulith.observability.deployment.types.a.Service;
@@ -106,7 +108,7 @@ class ObservedTypesTest {
         assertThat(contextualName(observed, "Service", "inherited()"))
                 .isEqualTo("Alpha > i.q.m.o.d.t.a.Service.inherited()");
         assertThat(contextualName(observed, "Service", "parameters(java.lang.String[][],java.util.List,java.util.Map)"))
-                .isEqualTo("Alpha > i.q.m.o.d.t.a.Service.parameters(j.l.String[][], j.u.List<?>, "
+                .isEqualTo("Alpha > i.q.m.o.d.t.a.Service.parameters(j.l.String[][], j.u.List<j.l.Number>, "
                         + "j.u.Map<j.l.String, i.q.m.o.d.t.b.Event>)");
         assertThat(contextualName(observed, "Service", "generic(java.lang.Object)"))
                 .isEqualTo("Alpha > i.q.m.o.d.t.a.Service.generic(?)");
@@ -117,6 +119,43 @@ class ObservedTypesTest {
         assertThat(observed.find(A + "Listener", "other(java.lang.String)").orElseThrow().invocationType())
                 .isEqualTo("bean");
         assertThat(contextualName(observed, "Other", "own()")).isEqualTo("Alpha > i.q.m.o.d.t.a.Other.own()");
+    }
+
+    @Test
+    void namesInheritedMethodsWithTheTypeArgumentsOfTheBean() throws IOException {
+        // arrange
+        ModuleBean bound = bean(Bound.class, List.of());
+
+        // act
+        ObservedModules observed = ObservedModules.of(types(List.of(bound)).compute().getRows().toArray(String[]::new));
+
+        // assert
+        assertThat(contextualName(observed, "Bound",
+                "base(java.lang.Object,java.util.List,java.lang.Number,java.lang.Object[],java.util.Map)"))
+                .isEqualTo("Alpha > i.q.m.o.d.t.a.Bound.base(j.l.String, j.u.List<j.l.String>, j.l.Integer, "
+                        + "j.l.String[], j.u.Map<j.l.String, j.l.String>)");
+        assertThat(contextualName(observed, "Bound", "moduleTypes(" + A + "sub.Holder," + A + "Wrapper,java.util.List,"
+                + A + "sub.Detail[]," + A + "Wrapper)"))
+                .startsWith("Alpha > i.q.m.o.d.t.a.Bound.moduleTypes(i.q.m.o.d.t.a.sub.Holder<i.q.m.o.d.t.a.sub.Detail>, ");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "equals(java.lang.Object)|false",
+            "hashCode()|false",
+            "toString()|false",
+            "equals(io.quarkiverse.modulith.observability.deployment.types.a.Bound)|true",
+            "hashCode(int)|true",
+            "toString(java.lang.String)|true" })
+    void leavesTheMethodsOfObjectUnobservedLikeSpringModulith(String signature, boolean observed) throws IOException {
+        // arrange
+        ModuleBean bound = bean(Bound.class, List.of());
+
+        // act
+        ObservedModules modules = ObservedModules.of(types(List.of(bound)).compute().getRows().toArray(String[]::new));
+
+        // assert
+        assertThat(modules.find(A + "Bound", signature).isPresent()).isEqualTo(observed);
     }
 
     @Test
@@ -133,7 +172,7 @@ class ObservedTypesTest {
                 DocumentationSource.none());
 
         // act
-        ObservedTypesBuildItem item = new ObservedTypes(model, Index.of(Object.class)).compute();
+        ObservedTypesBuildItem item = new ObservedTypes(model, Index.of(Object.class), Index.of(Object.class)).compute();
 
         // assert
         assertThat(item.getResources()).containsExactly(A + "ItemResource");
@@ -161,12 +200,13 @@ class ObservedTypesTest {
     }
 
     static ObservedTypes types(List<ModuleBean> beans) throws IOException {
-        Index index = Index.of(Object.class, Base.class, Service.class, Other.class, Listener.class, Event.class);
+        Index index = Index.of(Object.class, Base.class, Service.class, Other.class, Listener.class, Event.class,
+                GenericBase.class, Bound.class);
         DocumentationModel model = new DocumentationModel(modules(), List.of(details(beans),
                 new ModuleDetails("b", Optional.empty(), List.of(), List.of(), List.of(), List.of(), List.of(),
                         List.of(), List.of(), Map.of(), List.of())),
                 List.of(), DocumentationSource.none());
-        return new ObservedTypes(model, index);
+        return new ObservedTypes(model, index, ParameterTypesTest.index());
     }
 
     static ModuleDetails details(List<ModuleBean> beans) {

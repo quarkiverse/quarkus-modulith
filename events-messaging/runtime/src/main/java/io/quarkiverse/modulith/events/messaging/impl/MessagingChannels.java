@@ -42,7 +42,14 @@ public abstract class MessagingChannels {
      * @return the emitter of the default channel, if one is configured
      */
     public Optional<Emitter<Object>> defaultChannel() {
-        return Optional.ofNullable(defaultChannel).map(emitters::get);
+        return defaultChannelName().map(emitters::get);
+    }
+
+    /**
+     * @return the name of the default channel, if one is configured
+     */
+    public Optional<String> defaultChannelName() {
+        return Optional.ofNullable(defaultChannel);
     }
 
     /**

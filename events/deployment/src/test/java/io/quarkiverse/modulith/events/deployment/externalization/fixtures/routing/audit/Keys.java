@@ -7,6 +7,10 @@ import jakarta.inject.Named;
 @ApplicationScoped
 public class Keys {
 
+    public String prefixed(String prefix, String value) {
+        return prefix + "-" + value;
+    }
+
     public String of(Object event) {
         return "k-" + event.getClass().getSimpleName();
     }

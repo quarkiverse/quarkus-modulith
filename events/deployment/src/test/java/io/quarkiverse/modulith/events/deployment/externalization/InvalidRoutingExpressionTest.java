@@ -25,7 +25,8 @@ class InvalidRoutingExpressionTest {
                             + "@Externalized on " + INVALID + ".BadEvent: Invalid routing expression '{event.missing}' for "
                             + INVALID + ".BadEvent: " + INVALID + ".BadEvent has no accessible property missing\n"
                             + "@Externalized on " + INVALID + ".WorseEvent: Unsupported routing expression"
-                            + " '#{T(java.util.UUID).randomUUID()}': an expression starts with #this, #root or @bean; "
+                            + " '#{T(java.util.UUID).randomUUID()}': only methods of beans take arguments, T is called on the"
+                            + " event; "
                             + RoutingExpressionParser.SUPPORTED_FORMS));
 
     @Test

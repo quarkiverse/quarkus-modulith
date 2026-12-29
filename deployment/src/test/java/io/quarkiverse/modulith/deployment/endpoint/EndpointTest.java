@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URL;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.quarkiverse.modulith.deployment.fixtures.valid.ShopApplication;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -49,5 +52,33 @@ public class EndpointTest {
                 + "\"nested\" : [], \"type\" : \"closed\", \"shared\" : false, \"allowedDependencies\" : "
                 + "[ \"catalog :: spi\", \"order\" ], \"dependencies\" : [ { \"target\" : \"catalog\", \"types\" : "
                 + "[ \"USES_COMPONENT\" ] }, { \"target\" : \"order\", \"types\" : [ \"DEFAULT\" ] } ] } }");
+    }
+
+    @Test
+    void answersHeadWithTheHeadersOfGetAndNoBody() {
+        // arrange
+        HttpResponse<String> get = Http.get(endpoint);
+
+        // act
+        HttpResponse<String> response = Http.send("HEAD", endpoint);
+
+        // assert
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).contains("application/json");
+        assertThat(response.headers().firstValue("Content-Length"))
+                .contains(String.valueOf(get.body().getBytes(StandardCharsets.UTF_8).length));
+        assertThat(response.body()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE" })
+    void rejectsEveryOtherMethod(String method) {
+        // act
+        HttpResponse<String> response = Http.send(method, endpoint);
+
+        // assert
+        assertThat(response.statusCode()).isEqualTo(405);
+        assertThat(response.headers().firstValue("Allow")).contains("GET, HEAD");
+        assertThat(response.body()).isEmpty();
     }
 }

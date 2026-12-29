@@ -21,6 +21,7 @@
         <module>module-tests</module>
         <module>spring-compat</module>
         <module>events-jdbc</module>
+        <module>events-jsonb</module>
         <module>events-mongodb</module>
         <module>events-neo4j</module>
         <module>externalization-kafka</module>
@@ -32,6 +33,7 @@
         <module>flyway</module>
         <module>externalization-amqp</module>
         <module>externalization-jobrunr</module>
+        <module>externalization-pulsar</module>
     </modules>
 
     <build>

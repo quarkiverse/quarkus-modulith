@@ -122,6 +122,64 @@ class RoutingTargetTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = { "{\"id\":1}", "#{not-an-expression}", " {padded} " })
+    void takesALiteralKeyAsItIs(String computed) {
+        // arrange
+        RoutingTarget plain = RoutingTarget.forTarget("orders");
+
+        // act
+        RoutingTarget literal = plain.withLiteralKey(computed);
+
+        // assert
+        assertThat(literal.getKey()).contains(computed.trim());
+        assertThat(literal.hasKeyExpression()).isFalse();
+        assertThat(literal.hasExpression()).isFalse();
+        assertThat(literal).hasToString("orders::" + computed.trim())
+                .isEqualTo(plain.withLiteralKey(computed))
+                .hasSameHashCodeAs(plain.withLiteralKey(computed))
+                .isNotEqualTo(plain.withKey(computed));
+        assertThat(plain.withKey(computed).hasKeyExpression()).isTrue();
+    }
+
+    @Test
+    void comparesALiteralKeyThatReadsLikeNoExpressionLikeAnyKey() {
+        // arrange
+        RoutingTarget plain = RoutingTarget.forTarget("orders");
+
+        // act
+        RoutingTarget literal = plain.withLiteralKey("o-1");
+        RoutingTarget withoutKey = plain.andKey("o-1").withLiteralKey(null);
+
+        // assert
+        assertThat(literal).isEqualTo(plain.andKey("o-1")).hasSameHashCodeAs(plain.andKey("o-1"));
+        assertThat(withoutKey).isEqualTo(plain);
+    }
+
+    @Test
+    void stillEvaluatesTheTargetNextToALiteralKey() {
+        // act
+        RoutingTarget target = RoutingTarget.forTarget("{event.region}").withLiteralKey("{\"id\":1}");
+
+        // assert
+        assertThat(target.hasKeyExpression()).isFalse();
+        assertThat(target.hasExpression()).isTrue();
+    }
+
+    @Test
+    void replacesALiteralKeyWithADeclaredOne() {
+        // arrange
+        RoutingTarget literal = RoutingTarget.forTarget("orders").withLiteralKey("{event.id}");
+
+        // act
+        RoutingTarget declared = literal.withKey("{event.id}");
+        RoutingTarget added = literal.andKey("{event.id}");
+
+        // assert
+        assertThat(declared.hasKeyExpression()).isTrue();
+        assertThat(added).isEqualTo(declared).isNotEqualTo(literal);
+    }
+
+    @ParameterizedTest
     @CsvSource(delimiter = '|', value = { "#{x}|true", "{x}|true", "x{y}|false", "#x|false", "''|false", "|false" })
     void detectsExpressionValues(String value, boolean expected) {
         // act

@@ -129,8 +129,10 @@ public interface EventsConfig {
     interface Resubmission {
 
         /**
-         * Publications with at least this many completion attempts are abandoned: they are no longer resubmitted and
-         * are listed by {@code AbandonedEventPublications}. Never when not set.
+         * A publication whose delivery fails with at least this many completion attempts is abandoned: it gets the
+         * status {@code ABANDONED}, is no longer resubmitted and is listed by {@code AbandonedEventPublications}.
+         * {@code AbandonPolicy} beans decide first. Never when not set or {@code -1}, Spring Modulith's default. Any
+         * other value below 1 fails the startup.
          */
         OptionalInt abandonAfterAttempts();
     }

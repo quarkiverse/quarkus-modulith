@@ -33,7 +33,20 @@ When the application is packaged, the build writes to `target/modulith-docs` (`q
 
 The directory is emptied first (`quarkus.modulith.docs.clean`). It must be a sub-directory of the build output: an absolute path, `.` or a path that leaves the build output with `..` fails the build, so that cleaning can never delete sources. Copy the files elsewhere, for example to `src/docs`, in a later build step. Tests and dev mode write nothing, unless `quarkus.modulith.docs.dev-mode=true`. `quarkus.modulith.docs.enabled=false` skips the documentation.
 
-The diagrams and canvases are configured with `quarkus.modulith.docs.diagram.*` (style, dependency depth, dependency types, modules without relationships) and `quarkus.modulith.docs.canvas.*` (groupings, internals, empty rows, Javadoc base URL). See xref:config-reference.adoc[].
+The diagrams and canvases are configured with `quarkus.modulith.docs.diagram.*` (style, dependency depth, dependency types, modules without relationships, skin parameters, file names, excluded and target-only modules) and `quarkus.modulith.docs.canvas.*` (groupings, internals, empty rows, file names, Javadoc base URL). See xref:config-reference.adoc[].
+
+The options of Spring Modulith's `DiagramOptions` and `CanvasOptions` that are plain values have a property:
+
+[source,properties]
+----
+quarkus.modulith.docs.diagram.skin-params.linetype=ortho
+quarkus.modulith.docs.diagram.target-file-name=diagram-%s.puml
+quarkus.modulith.docs.diagram.exclusions=shared
+quarkus.modulith.docs.diagram.target-only=catalog,inventory
+quarkus.modulith.docs.canvas.target-file-name=canvas-%s.adoc
+----
+
+Excluded and target-only modules are listed by identifier; one that names no module fails the build, and so does a file name without the `%s` placeholder or with a directory in it. The options that take a function (component filter, color selector, default display name, custom groupings, and exclusions or target-only modules chosen by a predicate) need the `Documenter` below.
 
 === Javadoc
 
@@ -74,7 +87,7 @@ new Documenter(ApplicationModules.of(Application.class))
         .writeAggregatingDocument();
 ----
 
-Every method and option of Spring Modulith 2.1.2 exists:
+Every method and option of Spring Modulith 2.2.0 exists:
 
 * `writeDocumentation()`, `writeModulesAsPlantUml()`, `writeIndividualModulesAsPlantUml()`, `writeModuleAsPlantUml(module)`, `writeModuleCanvases()`, `writeAggregatingDocument()` and `writeModuleMetadata()`, each also with options.
 * `DiagramOptions`: `withDependencyDepth`, `withExclusions`, `withComponentFilter`, `withTargetOnly`, `withTargetFileName`, `withColorSelector`, `withDefaultDisplayName`, `withStyle` (`DiagramStyle.C4`, `DiagramStyle.UML`), `withElementsWithoutRelationships`, `withSkinParam`, `withDependencyTypes`.
@@ -88,20 +101,20 @@ Kept from Spring Modulith:
 
 In a plain test the canvases have no "Scheduled jobs" and "Messaging endpoints" groups: the core model does not carry the method annotations those groups need. The build output has them.
 
-The parity tests run Spring Modulith 2.1.2 and this documenter on the same fixtures and compare every file.
+The parity tests run Spring Modulith 2.2.0 and this documenter on the same fixtures and compare every file line by line, the order of the relationships in the diagrams included; the lists of the next section whose order changes between runs in Spring Modulith are compared sorted, and the allowed dependencies of the module metadata are compared without their `module :: *` entries.
 
 === Differences from Spring Modulith
 
 * Options are top-level types: `Documenter.DiagramOptions` becomes `DiagramOptions`, `Documenter.Options` becomes `DocumenterOptions`, and so on. Component filters receive a `DiagramComponent`, groupings a `ModuleBean`.
 * The canvas row "Spring components" is called "Components", and the default groups have Quarkus names.
-* Spring Modulith orders diagram relationships and listener methods by hash codes, so their order changes between runs. Quarkus Modulith writes them in module order.
+* Spring Modulith 2.2.0 lists the listener methods of a class in the canvas row "Events listened to" in the order of a hash set, and collects the dependencies of a module, the types of a dependency and the types of a named interface of the module metadata into hash maps and sets, so their order can change between runs. Quarkus Modulith writes them in the same order on every run. The relationships of the diagrams are written in the order of Spring Modulith 2.2.0, which is the same on every run.
 * Writing the same diagram twice with one `DiagramOptions` instance works; Spring Modulith rejects the second view.
 * The module metadata goes to `META-INF/quarkus-modulith/application-modules.json`.
 * With `clean`, on by default, the documenter refuses to empty a file system root, the working directory or one of its ancestors, a folder holding a `pom.xml`, `build.gradle` or `build.gradle.kts`, and, inside the working directory, anything but a sub-folder of `target` or `build`. `withOutputFolder("")` fails. Spring Modulith empties any folder.
 
 == The `/q/modulith` endpoint
 
-With an HTTP extension, `/q/modulith` returns the module model in the JSON format of Spring Modulith's `/actuator/modulith`: per module the display name, base package, parent, nested modules, type, shared flag, allowed dependencies and dependencies with their types. The JSON is computed at build time. `quarkus.modulith.endpoint.path` changes the path.
+With an HTTP extension, a `GET` of `/q/modulith` returns the module model in the JSON format of Spring Modulith's `/actuator/modulith`: per module the display name, base package, parent, nested modules, type, shared flag, allowed dependencies and dependencies with their types. The JSON is computed at build time. The endpoint is read-only like the actuator one: it answers `GET` and `HEAD`, and every other method with `405 Method Not Allowed`. `quarkus.modulith.endpoint.path` changes the path.
 
 The JSON maps the internals of the application, so the endpoint is served in dev and test mode only. A packaged application serves it only with `quarkus.modulith.endpoint.enabled=true`, as Spring Boot exposes `/actuator/modulith` over HTTP only when it is listed in `management.endpoints.web.exposure.include`. `quarkus.modulith.endpoint.enabled=false` removes it in every mode.
 

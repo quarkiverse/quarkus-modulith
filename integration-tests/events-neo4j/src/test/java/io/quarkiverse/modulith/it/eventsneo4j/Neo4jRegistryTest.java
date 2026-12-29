@@ -36,4 +36,22 @@ class Neo4jRegistryTest {
         given().get("/publications/incomplete").then().statusCode(200).body("", empty());
         given().get("/publications/by-event/catalog.on-listed/sku-1").then().statusCode(200).body(equalTo("none"));
     }
+
+    @Test
+    void abandonsAPublicationWhichIsThenNeitherIncompleteNorCompleted() {
+        // arrange
+        String id = given().body("sku-2").post("/publications/catalog.on-listed").then().statusCode(200)
+                .extract().asString();
+
+        // act
+        var abandoned = given().post("/publications/" + id + "/abandonment");
+        var again = given().post("/publications/" + id + "/abandonment");
+
+        // assert
+        abandoned.then().statusCode(200).body(equalTo("true"));
+        again.then().statusCode(200).body(equalTo("false"));
+        given().get("/publications/abandoned").then().statusCode(200).body("", contains("catalog.on-listed:sku-2"));
+        given().get("/publications/completed").then().statusCode(200).body("", empty());
+        given().get("/publications/incomplete").then().statusCode(200).body("", empty());
+    }
 }

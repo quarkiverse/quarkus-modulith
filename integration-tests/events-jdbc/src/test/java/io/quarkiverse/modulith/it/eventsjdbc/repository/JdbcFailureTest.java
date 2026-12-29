@@ -59,7 +59,8 @@ class JdbcFailureTest {
         assertThat(thrown).isInstanceOf(IllegalStateException.class)
                 .hasMessage("Event publication statement failed: SELECT ID, COMPLETION_DATE, EVENT_TYPE, LISTENER_ID, "
                         + "PUBLICATION_DATE, SERIALIZED_EVENT, STATUS, COMPLETION_ATTEMPTS, LAST_RESUBMISSION_DATE "
-                        + "FROM missing.EVENT_PUBLICATION WHERE COMPLETION_DATE IS NOT NULL ORDER BY PUBLICATION_DATE ASC");
+                        + "FROM missing.EVENT_PUBLICATION WHERE COMPLETION_DATE IS NOT NULL AND (STATUS IS NULL OR STATUS = "
+                        + "'COMPLETED') ORDER BY PUBLICATION_DATE ASC");
     }
 
     @Test

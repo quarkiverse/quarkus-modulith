@@ -78,7 +78,7 @@ class ModuleVerifierTest {
                         + ".outer.sibling.Sibling | Invalid sub-module reference from module 'outer.inner.deep' to module 'outer.sibling' (via i.q.m.c.f.r.o.i.d.Deep -> i.q.m.c.f.r.o.s.Sibling)!",
                 "DEPENDENCY_NOT_ALLOWED | wild | " + R + ".wild.Wild | " + R
                         + ".store.Store | Module 'wild' depends on module 'store' via " + R + ".wild.Wild -> " + R
-                        + ".store.Store. Allowed targets: store :: *, kernel.");
+                        + ".store.Store. Allowed targets: store :: api, store :: spi, kernel.");
     }
 
     @Test

@@ -5,13 +5,13 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.DependencyType;
+import io.quarkiverse.modulith.core.util.ApplicationModulesExporter;
 
 /**
  * Writes the module model as JSON, in the format of Spring Modulith's {@code ApplicationModulesExporter}: the simple
@@ -62,7 +62,8 @@ public final class ApplicationModulesJson {
             json.put("namedInterfaces", namedInterfaces);
             json.put("initializers", details.initializers());
         }
-        allowedDependencies(module, shared).ifPresent(it -> json.put("allowedDependencies", it));
+        ApplicationModulesExporter.allowedDependencies(model.modules(), module)
+                .ifPresent(it -> json.put("allowedDependencies", it));
         List<Object> dependencies = new ArrayList<>();
         model.dependencyTypesByModule(module).forEach((target, types) -> {
             Map<String, Object> dependency = new LinkedHashMap<>();
@@ -72,31 +73,6 @@ public final class ApplicationModulesJson {
         });
         json.put("dependencies", dependencies);
         return json;
-    }
-
-    /**
-     * @return the declared allowed dependencies without the shared modules, empty when the module is unrestricted or
-     *         neither declares a dependency nor has a shared module to depend on
-     */
-    private static Optional<List<String>> allowedDependencies(ApplicationModule module, List<ApplicationModule> shared) {
-        List<String> sharedNames = shared.stream().filter(it -> !it.equals(module)).map(ApplicationModule::getName)
-                .toList();
-        return module.getAllowedDependencies()
-                .filter(declared -> !declared.isEmpty() || !sharedNames.isEmpty())
-                .map(declared -> declared.stream()
-                        .map(ApplicationModulesJson::normalize)
-                        .filter(it -> !sharedNames.contains(it.split(" :: ")[0]))
-                        .distinct()
-                        .toList());
-    }
-
-    /**
-     * @return {@code target}, {@code target :: interface} or {@code target :: *}, Spring Modulith's notation
-     */
-    private static String normalize(String declaration) {
-        String[] segments = declaration.split("::");
-        String target = segments[0].trim();
-        return segments.length > 1 ? target + " :: " + segments[1].trim() : target;
     }
 
     static String write(Object value) {

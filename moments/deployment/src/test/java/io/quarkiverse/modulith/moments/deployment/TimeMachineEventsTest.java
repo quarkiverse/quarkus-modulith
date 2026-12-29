@@ -21,6 +21,7 @@ import io.quarkiverse.modulith.moments.MonthHasPassed;
 import io.quarkiverse.modulith.moments.Quarter;
 import io.quarkiverse.modulith.moments.QuarterHasPassed;
 import io.quarkiverse.modulith.moments.deployment.fixtures.RecordedMoments;
+import io.quarkiverse.modulith.moments.deployment.fixtures.RecordedTimes;
 import io.quarkiverse.modulith.moments.deployment.fixtures.TestClock;
 import io.quarkiverse.modulith.moments.support.Now;
 import io.quarkiverse.modulith.moments.support.TimeMachine;
@@ -30,10 +31,9 @@ class TimeMachineEventsTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
-            .withApplicationRoot(jar -> jar.addClasses(RecordedMoments.class, TestClock.class))
+            .withApplicationRoot(jar -> jar.addClasses(RecordedMoments.class, RecordedTimes.class, TestClock.class))
             .overrideConfigKey("quarkus.modulith.docs.enabled", "false")
             .overrideConfigKey("quarkus.http.test-port", "0")
-            .overrideConfigKey("quarkus.scheduler.enabled", "false")
             .overrideConfigKey("quarkus.modulith.moments.enable-time-machine", "true")
             .overrideConfigKey("quarkus.modulith.moments.granularity", "minutes")
             .overrideConfigKey("quarkus.modulith.moments.zone-id", "Europe/Berlin")
@@ -49,6 +49,9 @@ class TimeMachineEventsTest {
     @Inject
     RecordedMoments recorded;
 
+    @Inject
+    RecordedTimes times;
+
     @Test
     void firesEveryEventOnTheWayThroughCdi() {
         // act
@@ -62,6 +65,13 @@ class TimeMachineEventsTest {
                 DayHasPassed.of(LocalDate.of(2026, 3, 31)),
                 MonthHasPassed.of(YearMonth.of(2026, 3)),
                 QuarterHasPassed.of(Year.of(2025), Quarter.Q4, Month.APRIL));
+        assertThat(times.times()).containsExactly(
+                LocalDateTime.of(2026, 3, 31, 23, 59),
+                LocalDateTime.of(2026, 4, 1, 0, 0),
+                LocalDateTime.of(2026, 4, 1, 0, 0),
+                LocalDateTime.of(2026, 4, 1, 0, 0),
+                LocalDateTime.of(2026, 4, 1, 0, 0),
+                LocalDateTime.of(2026, 4, 1, 0, 0));
         assertThat(now.now()).isEqualTo(LocalDateTime.of(2026, 4, 1, 0, 0, 30));
     }
 }

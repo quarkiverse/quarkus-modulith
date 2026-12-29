@@ -17,6 +17,7 @@ import io.quarkiverse.modulith.moments.runtime.MomentsProducer;
 import io.quarkiverse.modulith.moments.runtime.TimeMachineProducer;
 import io.quarkiverse.modulith.moments.runtime.jackson.MomentsJacksonCustomizer;
 import io.quarkiverse.modulith.moments.runtime.jackson.MomentsMixins;
+import io.quarkiverse.modulith.moments.runtime.jsonb.MomentsJsonbAdapters;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
@@ -28,7 +29,7 @@ import io.quarkus.scheduler.deployment.ForceStartSchedulerBuildItem;
 
 /**
  * Build steps of {@code quarkus-modulith-moments}: the {@code Moments} or {@code TimeMachine} bean, the bean that
- * registers the scheduler jobs, Jackson support and native registrations.
+ * registers the scheduler jobs (not with the time machine), Jackson and JSON-B support and native registrations.
  */
 class MomentsProcessor {
 
@@ -38,6 +39,11 @@ class MomentsProcessor {
      * Package-private, so registered by name.
      */
     static final String JOBS_BEAN = "io.quarkiverse.modulith.moments.support.MomentsJobs";
+
+    /**
+     * Package-private, next to the moment types, so registered by name.
+     */
+    static final String JSONB_CUSTOMIZER = "io.quarkiverse.modulith.moments.MomentsJsonbCustomizer";
 
     static final List<String> MOMENT_TYPES = Stream.of(SecondHasPassed.class, MinuteHasPassed.class,
             HourHasPassed.class, DayHasPassed.class, WeekHasPassed.class, MonthHasPassed.class, QuarterHasPassed.class,
@@ -52,16 +58,18 @@ class MomentsProcessor {
 
     @BuildStep(onlyIf = MomentsEnabled.class)
     AdditionalBeanBuildItem beans(MomentsBuildTimeConfig config) {
-        String producer = config.enableTimeMachine() ? TimeMachineProducer.class.getName()
-                : MomentsProducer.class.getName();
-        return AdditionalBeanBuildItem.builder()
-                .addBeanClasses(producer, JOBS_BEAN)
-                .build();
+        return new AdditionalBeanBuildItem(config.enableTimeMachine() ? TimeMachineProducer.class
+                : MomentsProducer.class);
     }
 
-    @BuildStep(onlyIf = MomentsEnabled.class)
-    ForceStartSchedulerBuildItem startScheduler() {
-        return new ForceStartSchedulerBuildItem();
+    /**
+     * Only without the time machine, like Spring Modulith since 2.2 (and 2.1.3): its time moves when a test shifts it,
+     * and a real tick in between would publish events the test did not ask for.
+     */
+    @BuildStep(onlyIf = MomentsScheduled.class)
+    void jobs(BuildProducer<AdditionalBeanBuildItem> beans, BuildProducer<ForceStartSchedulerBuildItem> scheduler) {
+        beans.produce(new AdditionalBeanBuildItem(JOBS_BEAN));
+        scheduler.produce(new ForceStartSchedulerBuildItem());
     }
 
     /**
@@ -91,6 +99,22 @@ class MomentsProcessor {
                 .builder(MomentsMixins.MIXINS.values().stream().map(Class::getName).sorted().toArray(String[]::new))
                 .methods()
                 .reason("Jackson reads the annotations of the moment mix-ins")
+                .build());
+    }
+
+    /**
+     * Also without {@code MomentsEnabled}, for the same reason as {@link #momentTypes()}.
+     */
+    @BuildStep
+    void jsonb(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> beans,
+            BuildProducer<ReflectiveClassBuildItem> reflection) {
+        if (!capabilities.isPresent(Capability.JSONB)) {
+            return;
+        }
+        beans.produce(new AdditionalBeanBuildItem(JSONB_CUSTOMIZER));
+        reflection.produce(ReflectiveClassBuildItem
+                .builder(MomentsJsonbAdapters.CLASS_NAMES.toArray(String[]::new))
+                .reason("Yasson reads the type arguments of the moment adapters")
                 .build());
     }
 }

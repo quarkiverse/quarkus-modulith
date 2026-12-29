@@ -33,6 +33,18 @@ import io.quarkiverse.modulith.events.EventPublication.Status;
  * alone, as Spring Modulith's does. Spring Modulith's own {@code getStatus()} reports such a row as
  * {@code PROCESSING} (JDBC) or {@code PUBLISHED} (Neo4j); no behaviour depends on that value there.
  * <p>
+ * An abandoned publication is one the registry gave up on. A store that records it overrides {@link #markAbandoned},
+ * {@link #findAbandonedPublications()} and {@link #deleteAbandonedPublicationsBefore}, and follows the completion
+ * mode the way Spring Modulith 2.2 does: it keeps the publication with status {@code ABANDONED} and the instant as
+ * completion date ({@code update}), removes it ({@code delete}), or moves it to the archive with that status
+ * ({@code archive}). An abandoned publication is neither incomplete nor completed: no query, page, count or delete of
+ * incomplete or completed publications returns or touches it, and no status update changes it. A store that does not
+ * override these methods never has abandoned publications, and the registry leaves the publications it gives up on
+ * {@code FAILED}.
+ * <p>
+ * A status this version does not know, written by a newer version sharing the table, never fails a read: see
+ * {@link StoredStatus}.
+ * <p>
  * Serialization goes through the {@link EventSerializer} bean. A store that keeps text calls {@code toString()} on the
  * serialized form, as Spring Modulith's stores do. The default methods are correct for every store but read every
  * matching publication; stores override them to filter and page in the database.
@@ -121,6 +133,38 @@ public interface EventPublicationRepository {
     }
 
     /**
+     * Gives up on an incomplete publication, following the completion mode: status {@code ABANDONED} with the instant
+     * as completion date in {@code update} mode, removed in {@code delete} mode, moved to the archive with status
+     * {@code ABANDONED} in {@code archive} mode. The attempt count does not change.
+     * <p>
+     * With an expected status the call is a compare-and-set: it only changes a publication that still has that status
+     * (an incomplete row without status counts as {@code FAILED}), so a publication another instance claimed,
+     * is delivering or completed in the meantime is left alone. Without one, any incomplete publication is abandoned.
+     * Stores implement this as one conditional statement and report whether it changed the row.
+     * <p>
+     * The default does nothing, for stores written before 2.2.0: the registry then marks the publication failed.
+     *
+     * @param abandonmentDate when the registry gave up, stored as the completion date
+     * @param expectedStatus the status the publication must still have, empty for any incomplete publication
+     * @return {@code true} if this call abandoned the publication, {@code false} if it is completed, abandoned,
+     *         unknown, not in the expected status, or if the store does not record abandoned publications
+     */
+    default boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        return false;
+    }
+
+    /**
+     * Reads one incomplete publication, for the registry to decide on it when its delivery failed.
+     * <p>
+     * Stores override this with a read by identifier. The default reads every incomplete publication.
+     *
+     * @return the publication, empty if it is unknown, completed or abandoned
+     */
+    default Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return findIncompletePublications().stream().filter(p -> p.getIdentifier().equals(identifier)).findFirst();
+    }
+
+    /**
      * @return the publications without completion date
      */
     List<TargetEventPublication> findIncompletePublications();
@@ -137,9 +181,41 @@ public interface EventPublicationRepository {
             PublicationTargetIdentifier target);
 
     /**
-     * @return the publications with a completion date
+     * @return the publications with a completion date, without the abandoned ones
      */
     List<TargetEventPublication> findCompletedPublications();
+
+    /**
+     * @return the publications with status {@code ABANDONED}, none in {@code delete} completion mode and in a store
+     *         that does not record them
+     */
+    default List<TargetEventPublication> findAbandonedPublications() {
+        return List.of();
+    }
+
+    /**
+     * Reads one page of abandoned publications.
+     *
+     * @return the abandoned publications in the criteria's range, ordered by publication date, then identifier
+     */
+    default List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        return findAbandonedPublications().stream().filter(criteria::matches).sorted(PublicationCursor.ORDER)
+                .limit(criteria.maxItems()).toList();
+    }
+
+    /**
+     * Deletes the abandoned publications that were abandoned strictly before the instant.
+     * <p>
+     * Stores override this with a counting delete in the database. The default reads every abandoned publication.
+     *
+     * @return the number of deleted publications
+     */
+    default int deleteAbandonedPublicationsBefore(Instant instant) {
+        List<UUID> abandoned = findAbandonedPublications().stream()
+                .filter(p -> p.getCompletionDate().filter(date -> date.isBefore(instant)).isPresent())
+                .map(TargetEventPublication::getIdentifier).toList();
+        return abandoned.isEmpty() ? 0 : deletePublicationsCounting(abandoned);
+    }
 
     /**
      * @return the publications with status {@code FAILED} matching the criteria, incomplete rows without status
@@ -158,7 +234,7 @@ public interface EventPublicationRepository {
     int countByStatus(Status status);
 
     /**
-     * Deletes the given publications, completed or not. In {@code archive} completion mode that includes archived
+     * Deletes the given publications, completed, abandoned or not. In {@code archive} completion mode that includes archived
      * publications, unlike Spring Modulith 2.1.2, which only deletes from the publication table. Unknown identifiers
      * are ignored.
      */
@@ -174,20 +250,20 @@ public interface EventPublicationRepository {
      */
     default int deletePublicationsCounting(List<UUID> identifiers) {
         Set<UUID> wanted = Set.copyOf(identifiers);
-        int existing = (int) Stream
-                .concat(findIncompletePublications().stream(), findCompletedPublications().stream())
+        int existing = (int) Stream.of(findIncompletePublications(), findCompletedPublications(),
+                findAbandonedPublications()).flatMap(List::stream)
                 .map(TargetEventPublication::getIdentifier).distinct().filter(wanted::contains).count();
         deletePublications(identifiers);
         return existing;
     }
 
     /**
-     * Deletes all completed publications.
+     * Deletes all completed publications. Abandoned ones stay.
      */
     void deleteCompletedPublications();
 
     /**
-     * Deletes the completed publications whose completion date is strictly before the instant.
+     * Deletes the completed publications whose completion date is strictly before the instant. Abandoned ones stay.
      */
     void deleteCompletedPublicationsBefore(Instant instant);
 

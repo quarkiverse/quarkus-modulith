@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import io.quarkiverse.modulith.it.fixtures.library.LibraryEvent;
 import io.quarkiverse.modulith.it.moduletests.order.OrderCancelled;
 import io.quarkiverse.modulith.it.moduletests.order.OrderPlaced;
 import io.quarkiverse.modulith.test.AssertablePublishedEvents;
@@ -26,6 +27,16 @@ class PublishedEventsTest {
     @BeforeEach
     void forgetEarlierEvents() {
         PublishedEvents.clearCurrent();
+    }
+
+    @Test
+    void leavesOutTheEventsOfOtherPackagesByDefault(PublishedEvents published) {
+        // act
+        events.fire(new LibraryEvent("l-0"));
+        events.fire(new OrderCancelled("o-e0"));
+
+        // assert
+        assertThat(published.ofType(Object.class)).containsExactly(new OrderCancelled("o-e0"));
     }
 
     @Test

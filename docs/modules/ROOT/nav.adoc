@@ -9,5 +9,6 @@
 * xref:observability.adoc[Observability]
 * xref:flyway.adoc[Module-aware Flyway]
 * xref:spring-modulith.adoc[Coming from Spring Modulith]
+* xref:spring-modulith-parity.adoc[Spring Modulith parity]
 * xref:api.adoc[Public API and SPI]
 * xref:config-reference.adoc[Configuration reference]

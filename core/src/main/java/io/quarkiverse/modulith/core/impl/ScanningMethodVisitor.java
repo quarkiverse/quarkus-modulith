@@ -1,7 +1,10 @@
 package io.quarkiverse.modulith.core.impl;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
@@ -27,6 +30,8 @@ final class ScanningMethodVisitor extends MethodVisitor {
     private final Consumer<ScanningMethodVisitor> sink;
     final List<AnnotationData> annotations = new ArrayList<>();
     final List<List<AnnotationData>> parameterAnnotations;
+    private final Map<Label, List<Type>> caught = new HashMap<>();
+    private final Map<Label, Span> recorded = new HashMap<>();
     private int line;
     private int offset;
 
@@ -64,9 +69,41 @@ final class ScanningMethodVisitor extends MethodVisitor {
         return ScanningAnnotationVisitor.declared(descriptor, parameterAnnotations.get(index)::add, dependencies, origin);
     }
 
+    /**
+     * A {@code finally} block has no type and is left out.
+     */
+    @Override
+    public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
+        if (type != null) {
+            caught.computeIfAbsent(start, it -> new ArrayList<>()).add(Type.getObjectType(type));
+        }
+    }
+
+    /**
+     * The blocks are announced before the code, so their caught types wait here for the start label. They are recorded
+     * there at the last known line, 0 in a class compiled without line numbers, until {@link #visitLineNumber} gives
+     * the label a line of its own.
+     */
+    @Override
+    public void visitLabel(Label label) {
+        Optional.ofNullable(caught.get(label)).ifPresent(types -> {
+            int from = record.accesses.size();
+            types.forEach(it -> record.accesses.add(new PendingAccess("catches type", it, "<" + TypeNames.name(it) + ">",
+                    line)));
+            recorded.put(label, new Span(from, record.accesses.size()));
+        });
+    }
+
+    /**
+     * A caught type is recorded at the line its {@code try} block starts on, like ArchUnit does. A block whose start
+     * has no line of its own keeps the line known when it started, which ArchUnit leaves out.
+     */
     @Override
     public void visitLineNumber(int line, Label start) {
         this.line = line;
+        Span span = recorded.getOrDefault(start, Span.NONE);
+        record.accesses.subList(span.from(), span.to())
+                .replaceAll(it -> new PendingAccess(it.verb(), it.target(), it.targetDescription(), line));
     }
 
     @Override
@@ -121,5 +158,13 @@ final class ScanningMethodVisitor extends MethodVisitor {
     @Override
     public void visitEnd() {
         sink.accept(this);
+    }
+
+    /**
+     * The positions of the caught types of one {@code try} block among the accesses of the method.
+     */
+    private record Span(int from, int to) {
+
+        static final Span NONE = new Span(0, 0);
     }
 }

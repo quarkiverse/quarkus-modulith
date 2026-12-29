@@ -1,6 +1,7 @@
 package io.quarkiverse.modulith.core;
 
 import java.util.List;
+import java.util.Objects;
 
 import io.quarkiverse.modulith.core.data.EventTypeData;
 
@@ -30,6 +31,19 @@ public final class EventType {
 
     public boolean hasSources() {
         return !sources.isEmpty();
+    }
+
+    /**
+     * @return whether the other object is an event type of the same type created in the same places
+     */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof EventType that && Objects.equals(type, that.type) && sources.equals(that.sources);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(sources, type);
     }
 
     @Override

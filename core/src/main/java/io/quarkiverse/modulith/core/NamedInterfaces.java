@@ -172,9 +172,31 @@ public final class NamedInterfaces implements Iterable<NamedInterface> {
         return of(List.copyOf(merged.values()));
     }
 
+    /**
+     * Like Spring Modulith's {@code NamedInterfaces.and(NamedInterface...)}.
+     *
+     * @return these interfaces and the given ones, interfaces with the same name merged into one
+     */
+    public NamedInterfaces and(NamedInterface... others) {
+        return and(List.of(others));
+    }
+
     @Override
     public Iterator<NamedInterface> iterator() {
         return namedInterfaces.iterator();
+    }
+
+    /**
+     * @return whether the other object holds the same interfaces: the same names with the same types
+     */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof NamedInterfaces that && namedInterfaces.equals(that.namedInterfaces);
+    }
+
+    @Override
+    public int hashCode() {
+        return namedInterfaces.hashCode();
     }
 
     @Override

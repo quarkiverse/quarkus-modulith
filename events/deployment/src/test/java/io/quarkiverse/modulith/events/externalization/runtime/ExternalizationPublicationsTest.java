@@ -81,6 +81,52 @@ class ExternalizationPublicationsTest {
     }
 
     @Test
+    void abandonsOnlyAPublicationInTheExpectedStatus() {
+        // arrange
+        UUID stored = publications.store("event", "listener").orElseThrow();
+
+        // act
+        boolean unexpected = publications.markAbandoned(stored, Status.FAILED);
+        Optional<Status> pendingBefore = publications.pendingStatus(stored);
+        boolean abandoned = publications.markAbandoned(stored, Status.PUBLISHED);
+        boolean twice = publications.markAbandoned(stored, Status.PUBLISHED);
+        Optional<Status> pendingAfter = publications.pendingStatus(stored);
+
+        // assert
+        assertThat(unexpected).isFalse();
+        assertThat(abandoned).isTrue();
+        assertThat(twice).isFalse();
+        assertThat(pendingBefore).contains(Status.PUBLISHED);
+        assertThat(pendingAfter).isEmpty();
+        assertThat(repository.findAbandonedPublications()).singleElement().satisfies(publication -> {
+            assertThat(publication.getStatus()).isEqualTo(Status.ABANDONED);
+            assertThat(publication.getCompletionDate()).contains(TestPublications.NOW);
+        });
+    }
+
+    @Test
+    void takesOverOnlyAStaleClaim() {
+        // arrange
+        UUID settled = publications.store("settled", "listener").orElseThrow();
+        UUID claimed = publications.store("claimed", "listener").orElseThrow();
+        publications.claim(claimed, Duration.ofMinutes(1));
+        ExternalizationPublications later = TestPublications.initialize(new ExternalizationPublications(),
+                Optional.of(repository), TestPublications.NOW.plusSeconds(120));
+
+        // act
+        boolean settledTaken = later.claimStale(settled, Duration.ofMinutes(1));
+        boolean fresh = later.claimStale(claimed, Duration.ofMinutes(5));
+        boolean stale = later.claimStale(claimed, Duration.ofMinutes(1));
+        boolean again = later.claimStale(claimed, Duration.ofMinutes(1));
+
+        // assert
+        assertThat(settledTaken).isFalse();
+        assertThat(fresh).isFalse();
+        assertThat(stale).isTrue();
+        assertThat(again).isFalse();
+    }
+
+    @Test
     void findsPendingPublicationsOfTheListenerOldestFirst() {
         // arrange
         TargetEventPublication newer = repository.create(publication("newer", "outbox", 20));

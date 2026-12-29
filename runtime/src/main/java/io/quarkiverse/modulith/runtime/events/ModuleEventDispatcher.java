@@ -12,8 +12,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import jakarta.annotation.PostConstruct;
@@ -33,6 +34,7 @@ import org.jboss.logging.Logger;
 
 import io.quarkiverse.modulith.events.spi.EventPublicationRegistry;
 import io.quarkiverse.modulith.events.spi.EventRedelivery;
+import io.quarkiverse.modulith.events.spi.EventTypeNames;
 import io.quarkiverse.modulith.events.spi.ListenerExecutor;
 import io.quarkiverse.modulith.events.spi.ReadOnlyTransactions;
 import io.quarkiverse.modulith.events.spi.SerializationFailures;
@@ -142,6 +144,12 @@ public class ModuleEventDispatcher implements EventRedelivery {
         if (Objects.isNull(listener)) {
             LOG.warnf("Cannot resubmit event publication %s: no listener with id %s", publicationId, listenerId);
             return false;
+        }
+        String listened = listener.data().eventType();
+        if (!EventTypeNames.isInstance(event, listened)) {
+            throw new IllegalStateException("Event publication " + publicationId + " does not hold a " + listened
+                    + ", the event type of its listener " + listenerId + ": "
+                    + Optional.ofNullable(event).map(stored -> stored.getClass().getName()).orElse("no event"));
         }
         submit(new Delivery(listener, event, Optional.of(publicationId)));
         return true;
@@ -324,9 +332,13 @@ public class ModuleEventDispatcher implements EventRedelivery {
 
     /**
      * An {@link Error} is not caught: it propagates once the request context and the in-flight count are released.
+     * <p>
+     * A delivery whose listener returned a result that is still pending stays in flight until the result is there, see
+     * {@link #settleLater(Delivery, CompletableFuture)}.
      */
     private void invoke(Delivery delivery) {
         boolean activated = false;
+        boolean pending = false;
         try {
             activated = activateRequestContext();
             Optional<UUID> publicationId = delivery.publicationId();
@@ -335,7 +347,11 @@ public class ModuleEventDispatcher implements EventRedelivery {
                         delivery.listener().data().id(), publicationId.get());
                 return;
             }
-            if (!callInTransaction(delivery)) {
+            ListenerOutcome outcome = callInTransaction(delivery);
+            if (outcome.pending().isPresent()) {
+                settleLater(delivery, outcome.pending().get());
+                pending = true;
+            } else if (!outcome.completed()) {
                 publicationId.ifPresent(id -> completeAfterListener(delivery, id));
             }
         } catch (Exception e) {
@@ -344,33 +360,79 @@ public class ModuleEventDispatcher implements EventRedelivery {
             if (activated) {
                 terminateRequestContext();
             }
-            inFlight.end();
+            if (!pending) {
+                inFlight.end();
+            }
         }
     }
 
     /**
      * Calls the listener with the transaction semantics it declares, and marks the publication completed in that
      * transaction when the completion timing asks for it.
-     *
-     * @return whether the publication was marked completed
+     * <p>
+     * A listener may return a {@link java.util.concurrent.CompletionStage} or a Mutiny {@code Uni}, like a Spring
+     * Modulith listener returning a {@code CompletableFuture}. A result that is there already counts like a plain
+     * return. Otherwise an asynchronous listener that completes its publication in its transaction waits for the result on its
+     * own
+     * thread, never an I/O thread, so that the result decides whether the transaction commits. In every other case the
+     * transaction ends when the method returns and the publication is completed or failed once the result is there.
      */
-    private boolean callInTransaction(Delivery delivery) {
+    private ListenerOutcome callInTransaction(Delivery delivery) {
         ListenerData data = delivery.listener().data();
         boolean completeInListener = config.completionTiming() == CompletionTiming.IN_LISTENER;
-        AtomicBoolean completed = new AtomicBoolean();
+        AtomicReference<ListenerOutcome> outcome = new AtomicReference<>(ListenerOutcome.RETURNED);
         transactions.run(data.propagation(), () -> {
             if (data.readOnly()) {
                 readOnly.ifPresent(ReadOnlyTransactions::markReadOnly);
             }
-            call(delivery);
-            if (completeInListener && transactions.isActive()) {
-                delivery.publicationId().ifPresent(id -> {
-                    registry().markCompleted(id);
-                    completed.set(true);
-                });
+            Optional<CompletableFuture<Object>> result = ListenerResults.future(call(delivery));
+            // Without a publication there is nothing the transaction would complete, so nothing waits either
+            boolean inTransaction = completeInListener && delivery.publicationId().isPresent() && transactions.isActive();
+            if (result.isPresent() && inTransaction && data.async()) {
+                ListenerResults.await(result.get());
+            }
+            if (result.isPresent() && !ListenerResults.succeeded(result.get())) {
+                outcome.set(ListenerOutcome.pending(result.get()));
+            } else if (inTransaction) {
+                registry().markCompleted(delivery.publicationId().orElseThrow());
+                outcome.set(ListenerOutcome.COMPLETED);
             }
         });
-        return completed.get();
+        return outcome.get();
+    }
+
+    /**
+     * Completes or fails the publication once the result of the listener is there. The result may complete on any
+     * thread, an event loop for one, so the registry is called on the listener executor. The delivery counts as in
+     * flight until then, which makes the shutdown wait for it.
+     */
+    private void settleLater(Delivery delivery, CompletableFuture<Object> result) {
+        result.whenComplete((value, failure) -> {
+            try {
+                executor.execute(() -> settle(delivery, failure));
+            } catch (RuntimeException e) {
+                inFlight.end();
+                LOG.errorf(e, "Could not schedule the completion of module listener %s (publication %s stays"
+                        + " incomplete)", delivery.listener().data().id(), publication(delivery));
+            }
+        });
+    }
+
+    private void settle(Delivery delivery, Throwable failure) {
+        boolean activated = false;
+        try {
+            activated = activateRequestContext();
+            if (Objects.isNull(failure)) {
+                delivery.publicationId().ifPresent(id -> completeAfterListener(delivery, id));
+            } else {
+                failed(delivery, ListenerResults.unwrap(failure));
+            }
+        } finally {
+            if (activated) {
+                terminateRequestContext();
+            }
+            inFlight.end();
+        }
     }
 
     /**
@@ -401,9 +463,9 @@ public class ModuleEventDispatcher implements EventRedelivery {
         }
     }
 
-    private static void call(Delivery delivery) {
+    private static Object call(Delivery delivery) {
         try {
-            delivery.listener().invoker().invoke(null, new Object[] { delivery.event() });
+            return delivery.listener().invoker().invoke(null, new Object[] { delivery.event() });
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {

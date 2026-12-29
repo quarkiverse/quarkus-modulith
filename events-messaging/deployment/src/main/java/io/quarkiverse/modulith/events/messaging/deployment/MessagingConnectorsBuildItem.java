@@ -14,16 +14,19 @@ public final class MessagingConnectorsBuildItem extends SimpleBuildItem {
     static final String KAFKA = "quarkus-messaging-kafka";
     static final String RABBITMQ = "quarkus-messaging-rabbitmq";
     static final String AMQP = "quarkus-messaging-amqp";
+    static final String PULSAR = "quarkus-messaging-pulsar";
     private static final String QUARKUS = "io.quarkus";
 
     private final boolean kafka;
     private final boolean rabbitmq;
     private final boolean amqp;
+    private final boolean pulsar;
 
-    MessagingConnectorsBuildItem(boolean kafka, boolean rabbitmq, boolean amqp) {
+    MessagingConnectorsBuildItem(boolean kafka, boolean rabbitmq, boolean amqp, boolean pulsar) {
         this.kafka = kafka;
         this.rabbitmq = rabbitmq;
         this.amqp = amqp;
+        this.pulsar = pulsar;
     }
 
     /**
@@ -31,7 +34,7 @@ public final class MessagingConnectorsBuildItem extends SimpleBuildItem {
      */
     static MessagingConnectorsBuildItem of(Collection<ResolvedDependency> dependencies) {
         return new MessagingConnectorsBuildItem(contains(dependencies, KAFKA), contains(dependencies, RABBITMQ),
-                contains(dependencies, AMQP));
+                contains(dependencies, AMQP), contains(dependencies, PULSAR));
     }
 
     private static boolean contains(Collection<ResolvedDependency> dependencies, String artifactId) {
@@ -49,5 +52,9 @@ public final class MessagingConnectorsBuildItem extends SimpleBuildItem {
 
     public boolean hasAmqp() {
         return amqp;
+    }
+
+    public boolean hasPulsar() {
+        return pulsar;
     }
 }

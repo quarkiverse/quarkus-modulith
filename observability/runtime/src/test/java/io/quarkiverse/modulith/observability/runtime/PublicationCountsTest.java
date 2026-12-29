@@ -19,8 +19,8 @@ class PublicationCountsTest {
     static final Instant NOW = Instant.parse("2026-11-16T12:00:00Z");
 
     @ParameterizedTest
-    @CsvSource({ "false, 'failed, processing, published, resubmitted'",
-            "true, 'completed, failed, processing, published, resubmitted'" })
+    @CsvSource({ "false, 'abandoned, failed, processing, published, resubmitted'",
+            "true, 'abandoned, completed, failed, processing, published, resubmitted'" })
     void countsCompletedPublicationsOnlyWhenAsked(boolean includeCompleted, String statuses) {
         // arrange
         MeterRegistry registry = new SimpleMeterRegistry();

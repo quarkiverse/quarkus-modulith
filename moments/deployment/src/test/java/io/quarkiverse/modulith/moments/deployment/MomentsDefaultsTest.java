@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 import jakarta.enterprise.inject.Instance;
@@ -14,7 +15,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import io.quarkiverse.modulith.moments.deployment.fixtures.Jobs;
 import io.quarkiverse.modulith.moments.deployment.fixtures.RecordedMoments;
+import io.quarkiverse.modulith.moments.support.Granularity;
 import io.quarkiverse.modulith.moments.support.Moments;
+import io.quarkiverse.modulith.moments.support.MomentsProperties;
 import io.quarkiverse.modulith.moments.support.Now;
 import io.quarkiverse.modulith.moments.support.TimeMachine;
 import io.quarkus.scheduler.Scheduler;
@@ -40,6 +43,9 @@ class MomentsDefaultsTest {
     @Inject
     Scheduler scheduler;
 
+    @Inject
+    MomentsProperties properties;
+
     @Test
     void registersMomentsAsNow() {
         // act
@@ -58,6 +64,17 @@ class MomentsDefaultsTest {
 
         // assert
         assertThat(identities).containsExactly("modulith-moments-days", "modulith-moments-hours");
+    }
+
+    @Test
+    void exposesTheDefaultProperties() {
+        // act
+        boolean enableTimeMachine = properties.isEnableTimeMachine();
+
+        // assert
+        assertThat(enableTimeMachine).isFalse();
+        assertThat(properties.getZoneId()).isEqualTo(ZoneId.of("UTC"));
+        assertThat(properties.getGranularity()).isEqualTo(Granularity.HOURS);
     }
 
     @Test

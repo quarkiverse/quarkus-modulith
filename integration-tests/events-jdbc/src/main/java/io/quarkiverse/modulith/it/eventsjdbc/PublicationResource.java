@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -47,6 +48,18 @@ public class PublicationResource {
         repository.markCompleted(id, Instant.now());
     }
 
+    @POST
+    @Path("/{id}/abandonment")
+    public boolean abandon(@PathParam("id") UUID id) {
+        return repository.markAbandoned(id, Instant.now(), Optional.empty());
+    }
+
+    @GET
+    @Path("/abandoned")
+    public List<String> abandoned() {
+        return messages(repository.findAbandonedPublications());
+    }
+
     @GET
     @Path("/incomplete")
     public List<String> incomplete() {
@@ -62,6 +75,7 @@ public class PublicationResource {
     @DELETE
     public void clear() {
         repository.deleteCompletedPublications();
+        repository.deleteAbandonedPublicationsBefore(Instant.now().plusSeconds(60));
         repository.deletePublications(repository.findIncompletePublications().stream()
                 .map(TargetEventPublication::getIdentifier).toList());
     }

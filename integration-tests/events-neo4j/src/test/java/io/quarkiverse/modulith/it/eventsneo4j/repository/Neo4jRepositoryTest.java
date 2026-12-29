@@ -145,6 +145,35 @@ class Neo4jRepositoryTest {
     }
 
     @Test
+    void takesANodeSpringModulithCompletedWithoutChangingItsStatusAsCompleted() {
+        // arrange
+        Driver driver = Neo4j.emptyServer();
+        EventPublicationRepository repository = repository(driver, CompletionMode.UPDATE);
+        UUID done = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        springNode(driver, done, "done", EventHash.sha256(SERIALIZER.serialize(new TckEvent("done")).toString()),
+                T0.plusSeconds(4));
+        driver.executableQuery("MATCH (p:Neo4jEventPublication) SET p.status = 'PROCESSING', p.completionAttempts = 1")
+                .execute();
+
+        // act
+        List<TargetEventPublication> completed = repository.findCompletedPublications();
+        List<TargetEventPublication> completedByStatus = repository.findByStatus(Status.COMPLETED);
+        int processing = repository.countByStatus(Status.PROCESSING);
+        boolean abandoned = repository.markAbandoned(done, T0.plusSeconds(9), Optional.of(Status.PROCESSING));
+
+        // assert
+        assertThat(single(completed)).satisfies(p -> {
+            assertThat(p.getIdentifier()).isEqualTo(done);
+            assertThat(p.getStatus()).isEqualTo(Status.COMPLETED);
+            assertThat(p.getCompletionDate()).hasValue(T0.plusSeconds(4));
+        });
+        assertThat(single(completedByStatus).getIdentifier()).isEqualTo(done);
+        assertThat(processing).isZero();
+        assertThat(abandoned).isFalse();
+        assertThat(repository.findIncompletePublications()).isEmpty();
+    }
+
+    @Test
     void deletesCompletedPublicationsInBatches() {
         // arrange
         Driver driver = Neo4j.emptyServer();
