@@ -429,7 +429,7 @@ class ShopModelTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({ "deprecation", "removal" })
     void listsTheBeansOfAType() {
         // act
         List<ModuleBean> initializers = module("inventory").getBeans(ApplicationModuleInitializer.class);

@@ -48,7 +48,7 @@ The module model is computed from the Jandex index and the class files during th
 | `quarkus-modulith-apt` | Annotation processor recording Javadoc for canvases and the Dev UI |
 | `quarkus-modulith-junit` | Module tests, scenarios, published events (test scope) |
 | `quarkus-modulith-junit-changes` | Change-aware test execution (test scope) |
-| `quarkus-modulith-bom` | Version alignment |
+| `quarkus-modulith-bom` | Version alignment, including `spring-modulith-api` |
 
 ## Quick start
 

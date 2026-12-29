@@ -35,7 +35,7 @@ public class ModuleInitializerInvoker {
 
     @Inject
     @Any
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("removal")
     Instance<io.quarkiverse.modulith.ApplicationModuleInitializer> deprecatedInitializers;
 
     @Inject

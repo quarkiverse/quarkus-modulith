@@ -191,6 +191,7 @@ class PackagesTest {
     }
 
     @Test
+    @SuppressWarnings("removal")
     void packagesFindTheirAnnotatedSubPackages() {
         // act
         List<String> annotated = A.getSubPackagesAnnotatedWith(io.quarkiverse.modulith.NamedInterface.class)
@@ -202,6 +203,7 @@ class PackagesTest {
 
     @ParameterizedTest
     @CsvSource({ "a.d,true", "a,false" })
+    @SuppressWarnings("removal")
     void packagesKnowTheirAnnotations(String name, boolean annotated) {
         // act
         boolean result = JavaPackage.of(TYPES, name).isAnnotatedWith(io.quarkiverse.modulith.NamedInterface.class);
@@ -224,6 +226,7 @@ class PackagesTest {
     }
 
     @Test
+    @SuppressWarnings("removal")
     void packagesLoadTheirAnnotations() {
         // arrange
         JavaPackage pkg = ApplicationModules.of(ShopApplication.class, ClassLocations.TESTS).getModuleByName("kernel")

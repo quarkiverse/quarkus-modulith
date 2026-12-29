@@ -22,7 +22,7 @@ import java.lang.annotation.Target;
  * @deprecated Use {@link org.springframework.modulith.Modulith}, which Quarkus Modulith reads the same way. Planned for
  *             removal in 3.0.0.
  */
-@Deprecated(since = "2.1.0")
+@Deprecated(since = "2.1.0", forRemoval = true)
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)

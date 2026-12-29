@@ -99,6 +99,7 @@ class BasePackageFinderTests {
     }
 
     @Test
+    @SuppressWarnings("removal")
     void scansJarFiles() throws Exception {
         // arrange
         var jar = temp.resolve("app.jar");
@@ -127,6 +128,7 @@ class BasePackageFinderTests {
     }
 
     @Test
+    @SuppressWarnings("removal")
     void scansDirectories() throws Exception {
         // arrange
         var classes = temp.resolve("classes");

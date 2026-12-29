@@ -14,7 +14,7 @@ package io.quarkiverse.modulith;
  * @deprecated Implement {@link org.springframework.modulith.ApplicationModuleInitializer}, which Quarkus Modulith runs
  *             the same way. Planned for removal in 3.0.0.
  */
-@Deprecated(since = "2.1.0")
+@Deprecated(since = "2.1.0", forRemoval = true)
 @FunctionalInterface
 public interface ApplicationModuleInitializer extends org.springframework.modulith.ApplicationModuleInitializer {
 

@@ -10,7 +10,8 @@ executable. Do not exclude `spring-modulith-api` from `quarkus-modulith-api`: th
 `io.quarkiverse.modulith.ApplicationModuleInitializer` extends Spring Modulith's interface.
 
 Quarkus Modulith's own copies of these types in `io.quarkiverse.modulith` keep working and are deprecated since 2.1.0,
-planned for removal in 3.0.0.
+planned for removal in 3.0.0. The compiler reports each use as a removal warning, so a build that fails on warnings
+must move to the `org.springframework.modulith` types first.
 
 [cols="1,1"]
 |===

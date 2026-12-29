@@ -94,7 +94,7 @@ public final class ApplicationModuleComponents {
     /**
      * Spring Modulith's application annotations, then Quarkus Modulith's deprecated ones.
      */
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("removal")
     private static final List<Class<? extends Annotation>> MODULITH_TYPES = List.of(Modulith.class, Modulithic.class,
             io.quarkiverse.modulith.Modulith.class, io.quarkiverse.modulith.Modulithic.class);
     private static final String FILE_PROTOCOL = "file";
@@ -207,7 +207,7 @@ public final class ApplicationModuleComponents {
      * @return the identifier Spring Modulith's {@code @ApplicationModule} declares, else the one of the deprecated
      *         Quarkus Modulith annotation, empty if the package declares no module
      */
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("removal")
     private static Optional<String> declaredModuleId(Class<?> packageInfo) {
         return Optional.ofNullable(packageInfo.getAnnotation(ApplicationModule.class)).map(ApplicationModule::id)
                 .or(() -> Optional.ofNullable(packageInfo.getAnnotation(io.quarkiverse.modulith.ApplicationModule.class))
