@@ -357,9 +357,21 @@ public final class ApplicationModuleComponents {
     }
 
     private static boolean hasModulithType(String packageName, ClassLoader loader) {
+        return modulithTypes(packageName, loader).findAny().isPresent();
+    }
+
+    /**
+     * @return the type annotated with {@code @Modulith} or {@code @Modulithic} in the closest package that has one,
+     *         starting at the given package and walking up
+     */
+    static Optional<Class<?>> modulithType(String packageName, ClassLoader loader) {
+        return basePackage(packageName, loader).flatMap(it -> modulithTypes(it, loader).findFirst());
+    }
+
+    private static Stream<Class<?>> modulithTypes(String packageName, ClassLoader loader) {
         return classNames(packageName, loader, false).stream()
-                .flatMap(it -> load(it, loader).stream())
-                .anyMatch(type -> MODULITH_TYPES.stream().anyMatch(type::isAnnotationPresent));
+                .<Class<?>> flatMap(it -> load(it, loader).stream())
+                .filter(type -> MODULITH_TYPES.stream().anyMatch(type::isAnnotationPresent));
     }
 
     private static String parent(String packageName) {

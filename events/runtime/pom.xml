@@ -22,6 +22,12 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-jackson</artifactId>
         </dependency>
+        <!-- Optional: the JSON-B event serializer, selected when the application has no Jackson -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jsonb</artifactId>
+            <optional>true</optional>
+        </dependency>
         <!-- Optional: periodic resubmission, cleanup and staleness monitoring -->
         <dependency>
             <groupId>io.quarkus</groupId>

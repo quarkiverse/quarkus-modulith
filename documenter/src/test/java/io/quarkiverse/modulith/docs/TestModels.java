@@ -26,11 +26,6 @@ final class TestModels {
                 List.of());
     }
 
-    static ModuleData restricted(String name, boolean open, List<String> allowed) {
-        return new ModuleData(name, name.toUpperCase(), "com.acme." + name, open, true, allowed, List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
-    }
-
     static ApplicationModules modules(String systemName, ModuleData... modules) {
         return new ApplicationModules(new ModelData(systemName, "com.acme", List.of(modules), List.of(), ""));
     }

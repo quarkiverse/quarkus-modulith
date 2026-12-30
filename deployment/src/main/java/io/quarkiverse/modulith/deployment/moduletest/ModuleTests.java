@@ -1,22 +1,26 @@
 package io.quarkiverse.modulith.deployment.moduletest;
 
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.jboss.logging.Logger;
 
+import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.Violations;
 import io.quarkiverse.modulith.deployment.model.ModuleDescriptor;
 import io.quarkiverse.modulith.deployment.model.ModuleModel;
 import io.quarkiverse.modulith.deployment.model.ModuleModelBuilder;
 import io.quarkiverse.modulith.deployment.moduletest.ModuleTestConfig.BootstrapMode;
+import io.quarkiverse.modulith.testing.ModuleTestModules;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.deployment.builditem.TestAnnotationBuildItem;
+import io.smallrye.config.SmallRyeConfig;
 
 /**
  * The build-time logic of module tests, used by {@code ModuleTestProcessor}.
@@ -39,6 +43,12 @@ public final class ModuleTests {
      */
     public static final String SETUP_RESOURCE = "META-INF/quarkus-modulith/module-test.properties";
 
+    /**
+     * The packages of the default persistence unit of Hibernate ORM, which {@code ApplicationModuleTestProfile} of
+     * {@code quarkus-modulith-junit} sets when it restricts the entities.
+     */
+    public static final String ENTITY_PACKAGES = "quarkus.hibernate-orm.packages";
+
     private static final Logger LOG = Logger.getLogger(ModuleTests.class);
 
     private ModuleTests() {
@@ -46,10 +56,20 @@ public final class ModuleTests {
 
     /**
      * @return the modules of the current module test, empty outside module tests
-     * @throws IllegalStateException if the configuration names unknown modules
+     * @throws IllegalStateException if the configuration names unknown modules, or if {@code restrict-entities} is
+     *         on and the configured entity packages do not cover the started modules or hide a setting of the
+     *         application
      * @throws Violations if {@code verify-automatically} is on and the application breaks a module rule
      */
     public static Optional<ModuleTestSetup> setup(Optional<ModuleModel> found, ModuleTestConfig config) {
+        return setup(found, config, ModuleTests::configuredEntityPackages);
+    }
+
+    /**
+     * @param entityPackages reads {@value #ENTITY_PACKAGES}, only asked when {@code restrict-entities} is on
+     */
+    static Optional<ModuleTestSetup> setup(Optional<ModuleModel> found, ModuleTestConfig config,
+            Supplier<EntityPackages> entityPackages) {
         if (found.isEmpty() || config.module().isEmpty()) {
             return Optional.empty();
         }
@@ -65,8 +85,10 @@ public final class ModuleTests {
             }
         }
         BootstrapMode mode = config.bootstrapMode();
-        Set<String> dependencies = dependencies(model, tested, mode);
-        dependencies.remove(tested.name());
+        Set<String> dependencies = ModuleTestModules
+                .dependencies(model.applicationModules(), tested.applicationModule(), mode.depth(),
+                        config.bootstrapDependencies())
+                .stream().map(ApplicationModule::getName).collect(Collectors.toCollection(LinkedHashSet::new));
         Set<String> included = new LinkedHashSet<>(dependencies);
         included.add(tested.name());
         included.addAll(extra);
@@ -78,6 +100,9 @@ public final class ModuleTests {
         ModuleTestSetup setup = new ModuleTestSetup(tested.name(), mode, List.copyOf(dependencies), extra,
                 model.sharedModules(), excluded, kept, excludedTypes(model, exclusion));
         log(tested, setup);
+        if (config.restrictEntities()) {
+            checkEntityPackages(model, setup, entityPackages.get());
+        }
         if (config.verifyAutomatically()) {
             new Violations(model.violations()).throwIfPresent();
         }
@@ -130,20 +155,48 @@ public final class ModuleTests {
         return patterns;
     }
 
-    private static Set<String> dependencies(ModuleModel model, ModuleDescriptor tested, BootstrapMode mode) {
-        Set<String> result = new LinkedHashSet<>();
-        if (mode == BootstrapMode.STANDALONE) {
-            return result;
+    /**
+     * @return the base packages of the started modules, sorted
+     */
+    static List<String> startedPackages(ModuleModel model, ModuleTestSetup setup) {
+        return ModuleTestModules.basePackages(setup.includedModules().stream()
+                .flatMap(it -> model.module(it).stream()).map(ModuleDescriptor::applicationModule).toList());
+    }
+
+    /**
+     * Fails when a started module has entities Hibernate ORM would not map: the entity packages were computed, before
+     * the build, from a module model that differs from the one of this build.
+     *
+     * It also fails when the packages of the profile replace a setting of the application that the profile could not
+     * see before the build, such as one in {@code application.yaml} or in a {@code .env} file.
+     *
+     * @param packages the packages of the default persistence unit and the settings they hide
+     * @throws IllegalStateException if the packages hide a setting of the application, or if the base package of a
+     *         started module is neither a configured package nor inside one
+     */
+    static void checkEntityPackages(ModuleModel model, ModuleTestSetup setup, EntityPackages packages) {
+        if (!packages.hidden().isEmpty()) {
+            throw new IllegalStateException(("ApplicationModuleTestProfile set %s for restrictEntities, which would "
+                    + "replace %s. Turn restrictEntities off, or set %s in additionalConfigOverrides() of the profile.")
+                    .formatted(ENTITY_PACKAGES, String.join(", ", packages.hidden()), ENTITY_PACKAGES));
         }
-        result.addAll(tested.dependencies());
-        if (mode == BootstrapMode.ALL_DEPENDENCIES) {
-            List<String> queue = new ArrayList<>(tested.dependencies());
-            while (!queue.isEmpty()) {
-                model.module(queue.remove(0)).map(ModuleDescriptor::dependencies)
-                        .ifPresent(next -> next.stream().filter(result::add).forEach(queue::add));
-            }
+        List<String> configured = packages.configured();
+        List<String> missing = startedPackages(model, setup).stream()
+                .filter(started -> configured.stream().noneMatch(it -> started.equals(it) || started.startsWith(it + ".")))
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(("%s=%s does not cover the packages %s of the started modules %s. "
+                    + "ApplicationModuleTestProfile computed the entity packages from a module model that differs from "
+                    + "the one of this build. Set %s in additionalConfigOverrides() of the profile, or turn "
+                    + "restrictEntities off.").formatted(ENTITY_PACKAGES, String.join(",", configured), missing,
+                            setup.includedModules(), ENTITY_PACKAGES));
         }
-        return result;
+    }
+
+    private static EntityPackages configuredEntityPackages() {
+        SmallRyeConfig config = ConfigProvider.getConfig().unwrap(SmallRyeConfig.class);
+        return EntityPackages.of(config.getConfigSources(), config.getProfiles(),
+                config.getOptionalValues(ENTITY_PACKAGES, String.class).orElse(List.of()));
     }
 
     private static void log(ModuleDescriptor tested, ModuleTestSetup setup) {

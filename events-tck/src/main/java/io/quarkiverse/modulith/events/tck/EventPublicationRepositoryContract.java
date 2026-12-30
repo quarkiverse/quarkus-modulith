@@ -253,6 +253,33 @@ public abstract class EventPublicationRepositoryContract {
     }
 
     @Test
+    void takesOverOnlyStaleClaimsAndDeliveriesWithoutEligibleStatus() {
+        // arrange
+        assumeStatus();
+        TargetEventPublication published = create("published", LISTENER, 0);
+        TargetEventPublication failed = create("failed", LISTENER, 1);
+        TargetEventPublication processing = create("processing", LISTENER, 2);
+        repository().markFailed(failed.getIdentifier());
+        repository().markProcessing(processing.getIdentifier());
+
+        // act
+        boolean publishedOne = repository().claim(published.getIdentifier(), Set.of(), T0.plusSeconds(60),
+                T0.plusSeconds(60));
+        boolean failedOne = repository().claim(failed.getIdentifier(), Set.of(), T0.plusSeconds(60), T0.plusSeconds(60));
+        boolean freshProcessing = repository().claim(processing.getIdentifier(), Set.of(), T0, T0.plusSeconds(60));
+        boolean staleProcessing = repository().claim(processing.getIdentifier(), Set.of(), T0.plusSeconds(60),
+                T0.plusSeconds(60));
+
+        // assert
+        assertThat(publishedOne).isFalse();
+        assertThat(failedOne).isFalse();
+        assertThat(freshProcessing).isFalse();
+        assertThat(staleProcessing).isTrue();
+        assertThat(repository().findIncompletePublications()).extracting(TargetEventPublication::getStatus)
+                .containsExactly(Status.PUBLISHED, Status.FAILED, Status.RESUBMITTED);
+    }
+
+    @Test
     void claimsOnlyTheEligibleStatuses() {
         // arrange
         assumeStatus();

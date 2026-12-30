@@ -19,13 +19,15 @@ class MessagingConnectorsBuildItemTest {
 
     @ParameterizedTest
     @CsvSource({
-            "io.quarkus,quarkus-messaging-kafka,true,false,false",
-            "io.quarkus,quarkus-messaging-rabbitmq,false,true,false",
-            "io.quarkus,quarkus-messaging-amqp,false,false,true",
-            "io.quarkus,quarkus-messaging,false,false,false",
-            "org.acme,quarkus-messaging-kafka,false,false,false" })
+            "io.quarkus,quarkus-messaging-kafka,true,false,false,false",
+            "io.quarkus,quarkus-messaging-rabbitmq,false,true,false,false",
+            "io.quarkus,quarkus-messaging-amqp,false,false,true,false",
+            "io.quarkus,quarkus-messaging-pulsar,false,false,false,true",
+            "io.quarkus,quarkus-messaging,false,false,false,false",
+            "org.acme,quarkus-messaging-kafka,false,false,false,false",
+            "org.acme,quarkus-messaging-pulsar,false,false,false,false" })
     void findsTheConnectorExtensions(String groupId, String artifactId, boolean kafka, boolean rabbitmq,
-            boolean amqp) {
+            boolean amqp, boolean pulsar) {
         // act
         MessagingConnectorsBuildItem connectors = MessagingConnectorsBuildItem
                 .of(List.of(dependency("io.quarkus", "quarkus-core"), dependency(groupId, artifactId)));
@@ -34,5 +36,6 @@ class MessagingConnectorsBuildItemTest {
         assertThat(connectors.hasKafka()).isEqualTo(kafka);
         assertThat(connectors.hasRabbitmq()).isEqualTo(rabbitmq);
         assertThat(connectors.hasAmqp()).isEqualTo(amqp);
+        assertThat(connectors.hasPulsar()).isEqualTo(pulsar);
     }
 }

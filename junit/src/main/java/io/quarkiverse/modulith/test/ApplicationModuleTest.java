@@ -72,4 +72,10 @@ public @interface ApplicationModuleTest {
      * The module under test, as identifier or package, when the test class is not in the module's package.
      */
     String module() default "";
+
+    /**
+     * Whether Hibernate ORM only maps the entities of the started modules, see
+     * {@link ApplicationModuleTestProfile#restrictEntities()}. Off by default: the entities of all modules stay mapped.
+     */
+    boolean restrictEntities() default false;
 }

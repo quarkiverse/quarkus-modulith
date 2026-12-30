@@ -11,6 +11,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import io.quarkiverse.modulith.events.core.EventSerializer;
 import io.quarkiverse.modulith.events.deployment.fixtures.Shipped;
 import io.quarkiverse.modulith.events.deployment.fixtures.Unwritable;
+import io.quarkiverse.modulith.events.jackson.JacksonEventSerializer;
+import io.quarkiverse.modulith.events.jsonb.JsonbEventSerializer;
+import io.quarkus.arc.Arc;
 import io.quarkus.test.QuarkusExtensionTest;
 
 public class JacksonEventSerializerTest {
@@ -22,6 +25,19 @@ public class JacksonEventSerializerTest {
 
     @Inject
     EventSerializer serializer;
+
+    /**
+     * The default {@code auto} prefers Jackson when both JSON libraries are part of the application, as before.
+     */
+    @Test
+    void registersTheJacksonSerializerOnlyByDefault() {
+        // act
+        boolean jsonb = Arc.container().instance(JsonbEventSerializer.class).isAvailable();
+
+        // assert
+        assertThat(serializer).isInstanceOf(JacksonEventSerializer.class);
+        assertThat(jsonb).isFalse();
+    }
 
     @Test
     void roundTripsEvents() {

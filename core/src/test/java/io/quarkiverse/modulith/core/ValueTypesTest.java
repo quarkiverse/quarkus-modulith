@@ -2,6 +2,7 @@ package io.quarkiverse.modulith.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
@@ -13,6 +14,7 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -427,6 +429,36 @@ class ValueTypesTest {
 
         // assert
         assertThat(types).containsExactly(DependencyType.USES_COMPONENT, DependencyType.EVENT_LISTENER);
+    }
+
+    @Test
+    void dependencyTypesExcludeTheOnesOfACollection() {
+        // act
+        Stream<DependencyType> types = DependencyType.allBut(List.of(DependencyType.ENTITY, DependencyType.ENTITY));
+
+        // assert
+        assertThat(types).containsExactly(DependencyType.USES_COMPONENT, DependencyType.EVENT_LISTENER,
+                DependencyType.DEFAULT);
+        assertThat(DependencyType.allBut(List.of())).containsExactly(DependencyType.values());
+    }
+
+    @Test
+    void dependencyTypesExcludeTheOnesOfAStream() {
+        // act
+        Stream<DependencyType> types = DependencyType.allBut(Stream.of(DependencyType.USES_COMPONENT,
+                DependencyType.DEFAULT));
+
+        // assert
+        assertThat(types).containsExactly(DependencyType.ENTITY, DependencyType.EVENT_LISTENER);
+    }
+
+    @Test
+    void dependencyTypesRejectMissingExclusions() {
+        // act & assert
+        assertThatNullPointerException().isThrownBy(() -> DependencyType.allBut((List<DependencyType>) null))
+                .withMessage("Types must not be null!");
+        assertThatNullPointerException().isThrownBy(() -> DependencyType.allBut((Stream<DependencyType>) null))
+                .withMessage("Types must not be null!");
     }
 
     @Test

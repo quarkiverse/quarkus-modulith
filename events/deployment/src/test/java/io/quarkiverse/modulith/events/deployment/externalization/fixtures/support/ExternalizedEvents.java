@@ -21,6 +21,10 @@ public class ExternalizedEvents {
         return List.copyOf(received);
     }
 
+    public List<Object> brokerResults() {
+        return received.stream().<Object> map(EventExternalized::getBrokerResult).toList();
+    }
+
     public void reset() {
         received.clear();
     }

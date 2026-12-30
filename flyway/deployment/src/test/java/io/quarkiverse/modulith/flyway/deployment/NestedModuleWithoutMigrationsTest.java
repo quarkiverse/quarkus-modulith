@@ -17,8 +17,7 @@ import io.quarkiverse.modulith.flyway.runtime.FlywayModules;
 import io.quarkus.test.QuarkusExtensionTest;
 
 /**
- * The nested module {@code shipping.tracking} keeps its default identifier, which cannot suffix a table name, and
- * starts, because it has no migrations and therefore gets no history table.
+ * The nested module {@code shipping.tracking} has no migrations and therefore gets no history table.
  */
 public class NestedModuleWithoutMigrationsTest {
 

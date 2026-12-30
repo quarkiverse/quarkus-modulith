@@ -60,17 +60,17 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Writes event publications the way Spring Modulith 2.1.2 does, for the migration test -->
+        <!-- Writes and reads event publications the way Spring Modulith 2.2.0 does, for the migration test -->
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-events-jdbc</artifactId>
-            <version>2.1.2</version>
+            <version>2.2.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-events-jackson</artifactId>
-            <version>2.1.2</version>
+            <version>2.2.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>

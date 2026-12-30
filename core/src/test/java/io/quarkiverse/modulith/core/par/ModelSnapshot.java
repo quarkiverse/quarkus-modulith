@@ -11,7 +11,7 @@ import java.util.TreeSet;
  * @param namedInterfaces the types of each named interface
  * @param dependencies the direct dependencies with their types
  * @param violations the first line of each violation message, cycles as the set of modules involved
- * @param details events, aggregate roots, value types and beans
+ * @param details events, aggregate roots, value types, beans and allowed dependencies
  */
 record ModelSnapshot(Set<String> modules, Set<String> namedInterfaces, Set<String> dependencies, Set<String> violations,
         Set<String> details) {

@@ -25,24 +25,34 @@ class ChannelDefaultsTest {
     private static final Map.Entry<String, String> CONFIRMS = entry("mp.messaging.outgoing.orders.publish-confirms",
             "true");
 
+    private static final Map.Entry<String, String> SCHEMA = entry("mp.messaging.outgoing.orders.schema", "STRING");
+
     static Stream<Arguments> defaults() {
         return Stream.of(
-                Arguments.of(true, true, true, Optional.empty(), Map.ofEntries(ACKS, IDEMPOTENCE, SERIALIZER, CONFIRMS)),
-                Arguments.of(true, true, false, Optional.empty(), Map.ofEntries(ACKS, IDEMPOTENCE, CONFIRMS)),
-                Arguments.of(true, true, true, Optional.of("smallrye-kafka"), Map.ofEntries(ACKS, IDEMPOTENCE, SERIALIZER)),
-                Arguments.of(true, true, true, Optional.of("smallrye-rabbitmq"), Map.ofEntries(CONFIRMS)),
-                Arguments.of(true, true, true, Optional.of("smallrye-amqp"), Map.of()),
-                Arguments.of(false, true, true, Optional.of("smallrye-kafka"), Map.of()),
-                Arguments.of(true, false, true, Optional.of("smallrye-rabbitmq"), Map.of()),
-                Arguments.of(false, false, true, Optional.empty(), Map.of()));
+                Arguments.of(true, true, true, true, Optional.empty(),
+                        Map.ofEntries(ACKS, IDEMPOTENCE, SERIALIZER, CONFIRMS, SCHEMA)),
+                Arguments.of(true, true, true, false, Optional.empty(), Map.ofEntries(ACKS, IDEMPOTENCE, CONFIRMS)),
+                Arguments.of(true, true, false, true, Optional.empty(),
+                        Map.ofEntries(ACKS, IDEMPOTENCE, SERIALIZER, CONFIRMS)),
+                Arguments.of(true, true, true, true, Optional.of("smallrye-kafka"),
+                        Map.ofEntries(ACKS, IDEMPOTENCE, SERIALIZER)),
+                Arguments.of(true, true, true, true, Optional.of("smallrye-rabbitmq"), Map.ofEntries(CONFIRMS)),
+                Arguments.of(true, true, true, true, Optional.of("smallrye-pulsar"), Map.ofEntries(SCHEMA)),
+                Arguments.of(true, true, true, false, Optional.of("smallrye-pulsar"), Map.of()),
+                Arguments.of(true, true, false, true, Optional.of("smallrye-pulsar"), Map.of()),
+                Arguments.of(true, true, true, true, Optional.of("smallrye-amqp"), Map.of()),
+                Arguments.of(false, true, true, true, Optional.of("smallrye-kafka"), Map.of()),
+                Arguments.of(true, false, true, true, Optional.of("smallrye-rabbitmq"), Map.of()),
+                Arguments.of(false, false, false, true, Optional.empty(), Map.of()),
+                Arguments.of(false, false, true, true, Optional.empty(), Map.ofEntries(SCHEMA)));
     }
 
     @ParameterizedTest
     @MethodSource
-    void defaults(boolean kafka, boolean rabbitmq, boolean json, Optional<String> connector,
+    void defaults(boolean kafka, boolean rabbitmq, boolean pulsar, boolean json, Optional<String> connector,
             Map<String, String> expected) {
         // arrange
-        MessagingConnectorsBuildItem connectors = new MessagingConnectorsBuildItem(kafka, rabbitmq, false);
+        MessagingConnectorsBuildItem connectors = new MessagingConnectorsBuildItem(kafka, rabbitmq, false, pulsar);
 
         // act
         Map<String, String> defaults = EventsMessagingProcessor.channelDefaults(Set.of("orders"), connectors, json,

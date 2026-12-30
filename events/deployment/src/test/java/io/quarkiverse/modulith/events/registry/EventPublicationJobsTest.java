@@ -1,6 +1,7 @@
 package io.quarkiverse.modulith.events.registry;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
@@ -150,6 +151,30 @@ class EventPublicationJobsTest {
         // act & assert
         assertThatThrownBy(() -> jobs.onStart(null)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("quarkus.modulith.events.republish-batch-size must be at least 1, got " + batchSize);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0", "-2" })
+    void rejectsAnAttemptLimitThatWouldAbandonEveryPublication(int limit) {
+        // arrange
+        TestJobs jobs = jobs(FakeEventsConfig.defaults().withAbandonAfter(limit), Optional.empty(),
+                Optional.of(scheduler));
+
+        // act & assert
+        assertThatThrownBy(() -> jobs.onStart(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("quarkus.modulith.events.resubmission.abandon-after-attempts must be at least 1, or -1 to"
+                        + " never abandon, got " + limit);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "-1", "1", "25" })
+    void acceptsAnAttemptLimitAndTheValueThatDisablesIt(int limit) {
+        // arrange
+        TestJobs jobs = jobs(FakeEventsConfig.defaults().withAbandonAfter(limit), Optional.empty(),
+                Optional.of(scheduler));
+
+        // act & assert
+        assertThatCode(() -> jobs.onStart(null)).doesNotThrowAnyException();
     }
 
     @Test

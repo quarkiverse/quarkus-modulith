@@ -7,6 +7,27 @@ h|[.header-title]##Configuration property##
 h|Type
 h|Default
 
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith-events_quarkus-modulith-events-serializer]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-serializer[`+++quarkus.modulith.events.serializer+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.events.serializer+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The JSON library of the default `EventSerializer`: `auto` uses Jackson when `quarkus-jackson` is part of the application and otherwise JSON-B (`quarkus-jsonb`), `jackson` and `jsonb` name one, and the build fails when its extension is missing. The two write different JSON for the same event, so complete or delete the stored publications before changing the serializer of an application. An `EventSerializer` bean of the application replaces the default whatever this says.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_EVENTS_SERIALIZER+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_EVENTS_SERIALIZER+++`
+endif::add-copy-button-to-env-var[]
+--
+a|`auto`, `jackson`, `jsonb`
+|`+++auto+++`
+
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith-events_quarkus-modulith-events-externalization-enabled]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-externalization-enabled[`+++quarkus.modulith.events.externalization.enabled+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.modulith.events.externalization.enabled+++[]
@@ -49,6 +70,27 @@ endif::add-copy-button-to-env-var[]
 a|`module-listener`, `outbox`
 |`+++module-listener+++`
 
+a|icon:lock[title=Fixed at build time] [[quarkus-modulith-events_quarkus-modulith-events-externalization-routing-annotations]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-externalization-routing-annotations[`+++quarkus.modulith.events.externalization.routing-annotations+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.events.externalization.routing-annotations+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Annotation types of the application that declare routing targets, by fully qualified class name: the annotations an `EventExternalizationConfiguration` bean reads with `selectAndRoute`. The build compiles the routing expressions in the text attributes of these annotations for every event type that carries one, directly, on a supertype or as a meta-annotation, like it does for `@Externalized`. An expression that is not compiled fails when the event is sent.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_EVENTS_EXTERNALIZATION_ROUTING_ANNOTATIONS+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_EVENTS_EXTERNALIZATION_ROUTING_ANNOTATIONS+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-modulith-events_quarkus-modulith-events-completion-mode]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-completion-mode[`+++quarkus.modulith.events.completion-mode+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.modulith.events.completion-mode+++[]
@@ -89,6 +131,48 @@ Environment variable: `+++QUARKUS_MODULITH_EVENTS_REGISTRY_TRIGGER_ANNOTATION+++
 endif::add-copy-button-to-env-var[]
 --
 |string
+|
+
+a| [[quarkus-modulith-events_quarkus-modulith-events-serialization-restrict-types]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-serialization-restrict-types[`+++quarkus.modulith.events.serialization.restrict-types+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.events.serialization.restrict-types+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether a stored event may only be read when its type is one a listener of this application takes: the event type of an `@ApplicationModuleListener` method, of a CDI observer the registry delivers, or of event externalization, or a subtype of one of them. A publication of any other type is not deserialized and fails like one whose class is missing, so whoever can write to the publication store cannot make the application bind JSON to an arbitrary class as the event. A listener of `Object` or of an interface accepts every type that extends or implements it, and so does an `EventExternalizationConfiguration` bean of the application together with a bean that injects `Event<Object>`: a warning at first use says when every type is accepted. Read when the first stored event is read.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_EVENTS_SERIALIZATION_RESTRICT_TYPES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_EVENTS_SERIALIZATION_RESTRICT_TYPES+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++true+++`
+
+a| [[quarkus-modulith-events_quarkus-modulith-events-serialization-additional-types]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-serialization-additional-types[`+++quarkus.modulith.events.serialization.additional-types+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.events.serialization.additional-types+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Fully qualified names of types that may be read besides the listened ones, with their subtypes, when `restrict-types` is on. For publications no current listener takes, such as the completed publications of a listener that was removed or publications another application stores in the same table. Read when the first stored event is read.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_EVENTS_SERIALIZATION_ADDITIONAL_TYPES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_EVENTS_SERIALIZATION_ADDITIONAL_TYPES+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
 |
 
 a| [[quarkus-modulith-events_quarkus-modulith-events-republish-outstanding-events-on-restart]] [.property-path]##link:#quarkus-modulith-events_quarkus-modulith-events-republish-outstanding-events-on-restart[`+++quarkus.modulith.events.republish-outstanding-events-on-restart+++`]##
@@ -309,7 +393,7 @@ endif::add-copy-button-to-config-props[]
 
 [.description]
 --
-Publications with at least this many completion attempts are abandoned: they are no longer resubmitted and are listed by `AbandonedEventPublications`. Never when not set.
+A publication whose delivery fails with at least this many completion attempts is abandoned: it gets the status `ABANDONED`, is no longer resubmitted and is listed by `AbandonedEventPublications`. `AbandonPolicy` beans decide first. Never when not set or `-1`, Spring Modulith's default. Any other value below 1 fails the startup.
 
 
 ifdef::add-copy-button-to-env-var[]

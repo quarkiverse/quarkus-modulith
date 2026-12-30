@@ -22,6 +22,7 @@ class MessagingChannelsTest {
         assertThat(channels.channel("orders")).containsSame(orders);
         assertThat(channels.channel("unknown")).isEmpty();
         assertThat(channels.defaultChannel()).containsSame(fallback);
+        assertThat(channels.defaultChannelName()).contains("fallback");
         assertThat(channels.names()).containsExactly("fallback", "orders");
     }
 
@@ -35,6 +36,7 @@ class MessagingChannelsTest {
 
         // assert
         assertThat(channels.defaultChannel()).isEmpty();
+        assertThat(channels.defaultChannelName()).isEmpty();
     }
 
     @Test

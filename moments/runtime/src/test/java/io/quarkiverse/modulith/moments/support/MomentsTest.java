@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -403,6 +404,148 @@ class MomentsTest {
 
         // assert
         assertThat(moments.getProperties()).isSameAs(properties);
+    }
+
+    /**
+     * A {@link Moments} whose observer records each event with the time {@link Moments#now()} returns while the event
+     * is published.
+     */
+    Moments observing(String instant, MomentsProperties properties, List<String> seen) {
+        AtomicReference<Moments> reference = new AtomicReference<>();
+        Moments moments = new Moments(new MutableClock(Instant.parse(instant)),
+                event -> seen.add(event + " at " + reference.get().now()), properties);
+        reference.set(moments);
+        return moments;
+    }
+
+    @Test
+    void clockMatchesEventTimeWhileShiftingAndFullShiftAfterwards() {
+        // arrange
+        List<String> seen = new ArrayList<>();
+        Moments hourly = observing("2026-11-16T10:30:00Z", MomentsProperties.defaults(), seen);
+
+        // act
+        hourly.shiftBy(Duration.ofHours(3));
+
+        // assert
+        assertThat(seen).containsExactly(
+                "HourHasPassed[2026-11-16T10:00] at 2026-11-16T11:00",
+                "HourHasPassed[2026-11-16T11:00] at 2026-11-16T12:00",
+                "HourHasPassed[2026-11-16T12:00] at 2026-11-16T13:00");
+        assertThat(hourly.now()).isEqualTo(LocalDateTime.of(2026, 11, 16, 13, 30));
+    }
+
+    @Test
+    void clockIsAtTheBoundaryForEveryEventOfThatBoundary() {
+        // arrange
+        List<String> seen = new ArrayList<>();
+        Moments secondly = observing("2026-12-31T23:59:58.500Z",
+                MomentsProperties.defaults().withGranularity(Granularity.SECONDS).withLocale(Locale.GERMANY), seen);
+
+        // act
+        secondly.shiftBy(Duration.ofSeconds(2));
+
+        // assert
+        assertThat(seen).containsExactly(
+                "SecondHasPassed[2026-12-31T23:59:58] at 2026-12-31T23:59:59",
+                "SecondHasPassed[2026-12-31T23:59:59] at 2027-01-01T00:00",
+                "MinuteHasPassed[2026-12-31T23:59] at 2027-01-01T00:00",
+                "HourHasPassed[2026-12-31T23:00] at 2027-01-01T00:00",
+                "DayHasPassed[2026-12-31] at 2027-01-01T00:00",
+                "MonthHasPassed[2026-12] at 2027-01-01T00:00",
+                "QuarterHasPassed[2026 Q4/JANUARY] at 2027-01-01T00:00",
+                "YearHasPassed[2026] at 2027-01-01T00:00");
+        assertThat(secondly.now()).isEqualTo(LocalDateTime.of(2027, 1, 1, 0, 0, 0, 500_000_000));
+    }
+
+    @Test
+    void clockIsAtMidnightForTheEventsOfEachDayWithDailyGranularity() {
+        // arrange
+        List<String> seen = new ArrayList<>();
+        Moments daily = observing("2026-11-16T10:30:00Z",
+                MomentsProperties.defaults().withGranularity(Granularity.DAYS).withLocale(Locale.GERMANY), seen);
+
+        // act
+        daily.shiftBy(Duration.ofDays(2));
+
+        // assert
+        assertThat(seen).containsExactly(
+                "DayHasPassed[2026-11-16] at 2026-11-17T00:00",
+                "DayHasPassed[2026-11-17] at 2026-11-18T00:00");
+        assertThat(daily.now()).isEqualTo(LocalDateTime.of(2026, 11, 18, 10, 30));
+    }
+
+    @Test
+    void clockKeepsAnEarlierShiftWhileShifting() {
+        // arrange
+        List<String> seen = new ArrayList<>();
+        Moments hourly = observing("2026-11-16T10:30:00Z", MomentsProperties.defaults(), seen);
+        hourly.shiftBy(Duration.ofMinutes(-45));
+
+        // act
+        hourly.shiftBy(Duration.ofHours(1));
+
+        // assert
+        assertThat(seen).containsExactly("HourHasPassed[2026-11-16T09:00] at 2026-11-16T10:00");
+        assertThat(hourly.now()).isEqualTo(LocalDateTime.of(2026, 11, 16, 10, 45));
+    }
+
+    @Test
+    void clockFollowsTheSourceClockWhileShifting() {
+        // arrange
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-16T10:30:00Z"));
+        List<LocalDateTime> seen = new ArrayList<>();
+        AtomicReference<Moments> reference = new AtomicReference<>();
+        Moments hourly = new Moments(clock, event -> {
+            seen.add(reference.get().now());
+            clock.set(clock.instant().plusMillis(20));
+        }, MomentsProperties.defaults());
+        reference.set(hourly);
+
+        // act
+        hourly.shiftBy(Duration.ofHours(2));
+
+        // assert
+        assertThat(seen).containsExactly(LocalDateTime.of(2026, 11, 16, 11, 0),
+                LocalDateTime.of(2026, 11, 16, 12, 0, 0, 20_000_000));
+        assertThat(hourly.now()).isEqualTo(LocalDateTime.of(2026, 11, 16, 12, 30, 0, 40_000_000));
+    }
+
+    @Test
+    void shiftOfAnObserverAddsToTheShiftInProgress() {
+        // arrange
+        List<LocalDateTime> seen = new ArrayList<>();
+        AtomicReference<Moments> reference = new AtomicReference<>();
+        Moments hourly = new Moments(new MutableClock(Instant.parse("2026-11-16T10:30:00Z")), event -> {
+            if (seen.isEmpty()) {
+                reference.get().shiftBy(Duration.ofMinutes(-5));
+            }
+            seen.add(reference.get().now());
+        }, MomentsProperties.defaults());
+        reference.set(hourly);
+
+        // act
+        hourly.shiftBy(Duration.ofHours(2));
+
+        // assert
+        assertThat(seen).containsExactly(LocalDateTime.of(2026, 11, 16, 10, 55), LocalDateTime.of(2026, 11, 16, 11, 55));
+        assertThat(hourly.now()).isEqualTo(LocalDateTime.of(2026, 11, 16, 12, 25));
+    }
+
+    @Test
+    void clockMovesBackwardsAtOnceOnANegativeShift() {
+        // arrange
+        List<String> seen = new ArrayList<>();
+        Moments hourly = observing("2026-11-16T10:30:00Z", MomentsProperties.defaults(), seen);
+        hourly.shiftBy(Duration.ofHours(2));
+        seen.clear();
+
+        // act
+        hourly.shiftBy(Duration.ofHours(-3));
+
+        // assert
+        assertThat(seen).isEmpty();
+        assertThat(hourly.now()).isEqualTo(LocalDateTime.of(2026, 11, 16, 9, 30));
     }
 
     static Stream<Arguments> nullValues() {

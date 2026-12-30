@@ -18,6 +18,8 @@ public interface EventRedelivery {
      * @param listenerId the identifier of the listener, as stored with the publication
      * @param event the deserialized event
      * @return {@code false} if no listener with that identifier exists anymore
+     * @throws IllegalStateException if the event is missing or not of the type the listener takes, which only
+     *         happens when the stored publication was changed outside the application
      */
     boolean redeliver(UUID publicationId, String listenerId, Object event);
 }

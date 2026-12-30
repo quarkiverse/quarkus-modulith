@@ -27,7 +27,8 @@ import io.smallrye.reactive.messaging.OutgoingMessageMetadata;
  * Sends externalized events through Quarkus Messaging, like Spring Modulith's Kafka, AMQP and Spring Messaging
  * externalizers. The event goes to the channel named like its target, or else to the default channel. The returned
  * stage completes once the connector acknowledged the message, with the result the connector recorded in
- * {@link OutgoingMessageMetadata} (Kafka's {@code RecordMetadata}, RabbitMQ's delivery tag), on a worker thread.
+ * {@link OutgoingMessageMetadata} (Kafka's {@code RecordMetadata}, RabbitMQ's delivery tag, Pulsar's
+ * {@code MessageId}), on a worker thread.
  * <p>
  * Each channel buffers the messages its connector has not requested yet, up to
  * {@code mp.messaging.emitter.default-buffer-size} (128 by default). While the buffer is full, for instance while the
@@ -70,14 +71,14 @@ public class MessagingExternalizationTransport implements EventExternalizationTr
             emitter.get().send(message);
         } catch (IllegalStateException e) {
             return CompletableFuture.failedFuture(new IllegalStateException("Quarkus Messaging refused the message"
-                    + " sent to " + target + ": " + e.getMessage() + ". A full emitter buffer"
+                    + " sent to " + target.getTarget() + ": " + e.getMessage() + ". A full emitter buffer"
                     + " (mp.messaging.emitter.default-buffer-size) means the connector stopped requesting messages,"
                     + " for instance while the broker is unavailable", e));
         }
         Duration timeout = config.ackTimeout();
         return Uni.createFrom().completionStage(acknowledged)
                 .ifNoItem().after(timeout).failWith(() -> new TimeoutException("The broker did not acknowledge the"
-                        + " message sent to " + target + " within " + timeout
+                        + " message sent to " + target.getTarget() + " within " + timeout
                         + " (quarkus.modulith.events.messaging.ack-timeout)"))
                 .emitOn(executor::execute)
                 .subscribeAsCompletionStage();

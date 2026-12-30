@@ -48,6 +48,21 @@ class ParsedRoutingTargetTest {
     }
 
     @Test
+    void keepsALiteralKeyOfTheFallback() {
+        // arrange
+        RoutingTarget fallback = RoutingTarget.forTarget("fallback").withLiteralKey("{\"id\":1}");
+
+        // act
+        RoutingTarget kept = ParsedRoutingTarget.parse("orders").withFallback(fallback);
+        RoutingTarget replaced = ParsedRoutingTarget.parse("orders::{event.id}").withFallback(fallback);
+
+        // assert
+        assertThat(kept).isEqualTo(RoutingTarget.forTarget("orders").withLiteralKey("{\"id\":1}"));
+        assertThat(kept.hasKeyExpression()).isFalse();
+        assertThat(replaced.hasKeyExpression()).isTrue();
+    }
+
+    @Test
     void convertsADeclaredTarget() {
         // arrange
         ParsedRoutingTarget complete = ParsedRoutingTarget.parse("orders::o-1");

@@ -1,6 +1,8 @@
 package io.quarkiverse.modulith.it.eventsmongodb;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.DELETE;
@@ -54,9 +56,28 @@ public class ShippingResource {
                 .toList();
     }
 
+    @POST
+    @Path("/published/abandonment")
+    public long abandon() {
+        Instant now = Instant.now();
+        return publications.findIncompletePublications().stream()
+                .filter(publication -> publications.markAbandoned(publication.getIdentifier(), now, Optional.empty()))
+                .count();
+    }
+
+    @GET
+    @Path("/abandoned")
+    public List<String> abandoned() {
+        return publications.findAbandonedPublications().stream()
+                .map(publication -> ((ParcelShipped) publication.getEvent()).label())
+                .sorted()
+                .toList();
+    }
+
     @DELETE
     public void clear() {
         Parcel.deleteAll();
+        publications.deleteAbandonedPublicationsBefore(Instant.now().plusSeconds(60));
         publications.deletePublications(publications.findIncompletePublications().stream()
                 .map(publication -> publication.getIdentifier()).toList());
     }

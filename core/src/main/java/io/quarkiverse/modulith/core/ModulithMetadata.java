@@ -1,6 +1,7 @@
 package io.quarkiverse.modulith.core;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -32,6 +33,18 @@ public final class ModulithMetadata {
      */
     public static ModulithMetadata of(Class<?> type) {
         return ApplicationModules.of(type).getMetadata();
+    }
+
+    /**
+     * Reads the metadata of the application with the given base package. A type of the package annotated with
+     * {@code @Modulith} or {@code @Modulithic}, if there is exactly one, provides it; otherwise the defaults apply,
+     * with the package as the only base package. Like Spring Modulith's {@code ModulithMetadata.of(String)}.
+     *
+     * @param javaPackage the base package of the application
+     */
+    public static ModulithMetadata of(String javaPackage) {
+        Objects.requireNonNull(javaPackage, "Java package must not be null!");
+        return ApplicationModules.of(javaPackage).getMetadata();
     }
 
     static ModulithMetadata of(ModelData data) {

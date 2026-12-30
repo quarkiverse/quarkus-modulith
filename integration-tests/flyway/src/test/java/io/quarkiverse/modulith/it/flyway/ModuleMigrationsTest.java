@@ -11,12 +11,12 @@ import io.quarkus.test.junit.QuarkusTest;
 class ModuleMigrationsTest {
 
     @Test
-    void migratesTheModulesInDependencyOrder() {
+    void migratesTheModulesInDependencyOrderAndANestedModuleOnce() {
         // act
         var log = given().get("/migrations/log");
 
         // assert
-        log.then().statusCode(200).body("", contains("root", "catalog", "billing", "shipping"));
+        log.then().statusCode(200).body("", contains("root", "catalog", "billing", "shipping", "tracking"));
     }
 
     @Test
@@ -26,6 +26,7 @@ class ModuleMigrationsTest {
 
         // assert
         tables.then().statusCode(200).body("", contains("flyway_schema_history", "flyway_schema_history_billing",
-                "flyway_schema_history_catalog", "flyway_schema_history_shipping"));
+                "flyway_schema_history_catalog", "flyway_schema_history_shipping",
+                "flyway_schema_history_shipping_tracking"));
     }
 }

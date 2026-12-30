@@ -12,6 +12,11 @@
     <name>Quarkus Modulith - Integration Tests - Spring compatibility</name>
     <description>The package structure of a Spring Modulith 2.1 application, with nine modules, that keeps Spring Modulith's annotations, which quarkus-modulith brings through quarkus-modulith-api. Its ModularityTests compiles against quarkus-modulith-core and quarkus-modulith-documenter after an import change.</description>
 
+    <properties>
+        <!-- The same Spring Modulith release as the spring-modulith-api that quarkus-modulith-api brings -->
+        <spring-modulith-events-api.version>2.2.0</spring-modulith-events-api.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
@@ -19,8 +24,30 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-events</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Spring Modulith's own @Externalized, which the application keeps. None of its Spring dependencies come along. -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-events-api</artifactId>
+            <version>${spring-modulith-events-api.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -38,6 +65,19 @@
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-deployment</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-events-deployment</artifactId>
             <version>${project.version}</version>
             <type>pom</type>
             <scope>test</scope>

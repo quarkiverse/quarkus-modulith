@@ -1,5 +1,7 @@
 package io.quarkiverse.modulith.observability;
 
+import java.util.Map;
+
 /**
  * A call into an application module from outside it, the counterpart of Spring Modulith's {@code ModulithContext}.
  *
@@ -17,5 +19,23 @@ public record ModuleInvocation(String moduleIdentifier, String moduleName, Strin
      */
     public boolean isEventListener() {
         return "event-listener".equals(invocationType);
+    }
+
+    /**
+     * @return the default key values with few distinct values, Spring Modulith's
+     *         {@code ModulithContext.getLowCardinalityValues()}: {@link ModulithObservations#MODULE_IDENTIFIER},
+     *         {@link ModulithObservations#MODULE_NAME} and {@link ModulithObservations#INVOCATION_TYPE}
+     */
+    public Map<String, String> lowCardinalityKeyValues() {
+        return Map.of(ModulithObservations.MODULE_IDENTIFIER, moduleIdentifier, ModulithObservations.MODULE_NAME,
+                moduleName, ModulithObservations.INVOCATION_TYPE, invocationType);
+    }
+
+    /**
+     * @return the default key values with many distinct values, Spring Modulith's
+     *         {@code ModulithContext.getHighCardinalityValues()}: {@link ModulithObservations#MODULE_METHOD}
+     */
+    public Map<String, String> highCardinalityKeyValues() {
+        return Map.of(ModulithObservations.MODULE_METHOD, method);
     }
 }

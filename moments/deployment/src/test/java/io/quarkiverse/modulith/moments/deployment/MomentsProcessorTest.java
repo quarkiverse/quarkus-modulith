@@ -89,4 +89,46 @@ class MomentsProcessorTest {
         assertThat(beans).isEmpty();
         assertThat(reflection).isEmpty();
     }
+
+    @Test
+    void registersTheJsonbSupportWhenJsonbIsPresent() {
+        // arrange
+        Capabilities capabilities = new Capabilities(Set.of(Capability.JSONB));
+
+        // act
+        processor.jsonb(capabilities, beans::add, reflection::add);
+
+        // assert
+        assertThat(beans).hasSize(1);
+        assertThat(beans.get(0).getBeanClasses())
+                .containsExactly("io.quarkiverse.modulith.moments.MomentsJsonbCustomizer");
+        assertThat(reflection).singleElement().satisfies(item -> {
+            assertThat(item.getClassNames()).containsExactly(
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.SecondHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.MinuteHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.HourHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.DayHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.WeekHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.MonthHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.QuarterHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.YearHasPassedAdapter",
+                    "io.quarkiverse.modulith.moments.runtime.jsonb.ShiftedQuarterAdapter");
+            assertThat(item.isMethods()).isFalse();
+            assertThat(item.isFields()).isFalse();
+            assertThat(item.getReason()).isEqualTo("Yasson reads the type arguments of the moment adapters");
+        });
+    }
+
+    @Test
+    void registersNoJsonbSupportWithoutJsonb() {
+        // arrange
+        Capabilities capabilities = new Capabilities(Set.of(Capability.JACKSON));
+
+        // act
+        processor.jsonb(capabilities, beans::add, reflection::add);
+
+        // assert
+        assertThat(beans).isEmpty();
+        assertThat(reflection).isEmpty();
+    }
 }

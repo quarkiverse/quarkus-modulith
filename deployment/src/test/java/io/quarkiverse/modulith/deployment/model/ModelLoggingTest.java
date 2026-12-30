@@ -22,11 +22,14 @@ public class ModelLoggingTest {
             .overrideConfigKey("quarkus.log.category.\"" + PROCESSOR + "\".min-level", "DEBUG")
             .overrideConfigKey("quarkus.log.category.\"" + PROCESSOR + "\".level", "DEBUG")
             .setLogRecordPredicate(it -> it.getLoggerName().equals(PROCESSOR))
-            .assertLogRecords(records -> assertThat(records).filteredOn(it -> it.getLevel().equals(Level.DEBUG))
-                    .extracting(ModelLoggingTest::message).singleElement().asString()
-                    .startsWith("Detected 5 application modules in " + ShopApplication.class.getPackageName() + ": [")
-                    .contains("inventory listening to [" + ShopApplication.class.getPackageName()
-                            + ".order.OrderCompleted]"));
+            .assertLogRecords(records -> {
+                assertThat(records).filteredOn(it -> it.getLevel().equals(Level.DEBUG))
+                        .extracting(ModelLoggingTest::message).singleElement().asString()
+                        .startsWith("Detected 5 application modules in " + ShopApplication.class.getPackageName() + ": [")
+                        .contains("inventory listening to [" + ShopApplication.class.getPackageName()
+                                + ".order.OrderCompleted]");
+                assertThat(records).filteredOn(it -> it.getLevel().intValue() >= Level.WARN.intValue()).isEmpty();
+            });
 
     @Test
     void summarizesTheModelAtDebugLevel() {

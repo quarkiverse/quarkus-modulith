@@ -1,7 +1,6 @@
 package io.quarkiverse.modulith.events.jms.deployment;
 
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import jakarta.enterprise.inject.AmbiguousResolutionException;
 import jakarta.jms.ConnectionFactory;
@@ -10,8 +9,8 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.Type;
 
 import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationBuildItem;
+import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationTransportBeansBuildItem;
 import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationTransportBuildItem;
-import io.quarkiverse.modulith.events.externalization.EventExternalizationTransport;
 import io.quarkiverse.modulith.events.jms.runtime.JmsTransportProducer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
@@ -30,8 +29,6 @@ import io.quarkus.deployment.builditem.FeatureBuildItem;
 class EventsJmsProcessor {
 
     static final String FEATURE = "modulith-events-jms";
-    private static final DotName PRODUCER = DotName.createSimple(JmsTransportProducer.class);
-    private static final DotName TRANSPORT = DotName.createSimple(EventExternalizationTransport.class);
     private static final DotName CONNECTION_FACTORY = DotName.createSimple(ConnectionFactory.class);
 
     @BuildStep
@@ -53,13 +50,13 @@ class EventsJmsProcessor {
 
     /**
      * The JMS transport looks up the {@code @Default} connection factory, so the build fails when there is none or
-     * when several are ambiguous, unless the application provides a transport of its own.
+     * when several are ambiguous, unless events are not sent through the JMS transport because the application provides
+     * a transport of its own.
      */
     @BuildStep
-    void validate(ValidationPhaseBuildItem validation, BuildProducer<ValidationErrorBuildItem> errors) {
-        Set<DotName> transports = validation.getContext().beans().withBeanType(TRANSPORT).stream()
-                .map(BeanInfo::getBeanClass).collect(Collectors.toSet());
-        if (!transports.equals(Set.of(PRODUCER))) {
+    void validate(ExternalizationTransportBeansBuildItem transports, ValidationPhaseBuildItem validation,
+            BuildProducer<ValidationErrorBuildItem> errors) {
+        if (!transports.uses(JmsTransportProducer.class.getName())) {
             return;
         }
         BeanResolver resolver = validation.getContext().get(BuildExtension.Key.DEPLOYMENT).getBeanResolver();

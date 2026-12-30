@@ -1,7 +1,9 @@
 package io.quarkiverse.modulith.core;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -21,6 +23,7 @@ public final class JavaPackage implements Iterable<JavaType>, Comparable<JavaPac
 
     static final Set<String> PACKAGE_INFO_ANNOTATIONS = Set.of("io.quarkiverse.modulith.PackageInfo",
             "org.springframework.modulith.PackageInfo");
+    static final String MULTIPLE_TYPES_ANNOTATED_WITH = "Expected maximum of one type in package %s to be annotated with %s, but got %s!";
 
     private final PackageName name;
     private final List<JavaType> types;
@@ -175,6 +178,38 @@ public final class JavaPackage implements Iterable<JavaType>, Comparable<JavaPac
     }
 
     /**
+     * Finds the annotation on the package's {@code package-info} or {@code @PackageInfo} type, also when it is only
+     * present as a meta-annotation, that is on an annotation the type declares. Like Spring Modulith's
+     * {@code JavaPackage.findAnnotation(Class)}, except that the attributes of a meta-annotation are returned as
+     * declared, without Spring's attribute aliasing. The type is loaded with the context class loader, see
+     * {@link #getAnnotation(Class)} for what that means in a native executable.
+     *
+     * @param annotationType the annotation to look for
+     * @return the annotation, if the package declares it and it is retained at runtime
+     * @throws IllegalStateException if more than one type of the package declares it, also when the annotation is not
+     *         retained at runtime, which Spring Modulith does not notice
+     */
+    public <A extends Annotation> Optional<A> findAnnotation(Class<A> annotationType) {
+        Objects.requireNonNull(annotationType, "Annotation type must not be null!");
+        List<JavaType> declaring = packageInfoTypes().filter(it -> it.isMetaAnnotatedWith(annotationType)).toList();
+        if (declaring.size() > 1) {
+            throw new IllegalStateException(MULTIPLE_TYPES_ANNOTATED_WITH.formatted(name,
+                    FormattableType.of(annotationType).getAbbreviatedFullName(), declaring));
+        }
+        return declaring.stream().findFirst().flatMap(it -> find(it.reflect(), annotationType, new HashSet<>()));
+    }
+
+    private static <A extends Annotation> Optional<A> find(AnnotatedElement element, Class<A> annotationType,
+            Set<Class<? extends Annotation>> visited) {
+        return Optional.ofNullable(element.getAnnotation(annotationType))
+                .or(() -> Stream.of(element.getAnnotations())
+                        .map(Annotation::annotationType)
+                        .filter(visited::add)
+                        .flatMap(it -> find(it, annotationType, visited).stream())
+                        .findFirst());
+    }
+
+    /**
      * @return the declaration of one of the given annotation types made on the package
      * @throws IllegalStateException if more than one type of the package declares it
      */
@@ -183,7 +218,7 @@ public final class JavaPackage implements Iterable<JavaType>, Comparable<JavaPac
                 .filter(it -> it.getDeclarations().stream().anyMatch(d -> annotations.contains(d.type())))
                 .toList();
         if (declaring.size() > 1) {
-            throw new IllegalStateException("Expected maximum of one type in package %s to be annotated with %s, but got %s!"
+            throw new IllegalStateException(MULTIPLE_TYPES_ANNOTATED_WITH
                     .formatted(name, String.join(" or ", new TreeSet<>(annotations)), declaring));
         }
         return declaring.stream().flatMap(it -> it.getDeclarations().stream())

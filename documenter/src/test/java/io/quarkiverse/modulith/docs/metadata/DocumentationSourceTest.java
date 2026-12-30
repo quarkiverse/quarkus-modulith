@@ -72,6 +72,27 @@ class DocumentationSourceTest {
                 new TypeMetadata("com.acme.Last", Optional.empty(), List.of()));
     }
 
+    /**
+     * The inputs of Spring Modulith's GH-1762: an escaped quote followed by a comma, and an unbalanced brace in a
+     * comment.
+     */
+    static Stream<Arguments> commentsWithJsonSyntax() {
+        return Stream.of(
+                Arguments.of("[{\"name\":\"x\",\"comment\":\"\\\",.\",\"methods\":[]}]", List.of(Optional.of("\",."))),
+                Arguments.of("[{\"name\":\"x\",\"comment\":\"opens { and never closes\"},{\"name\":\"y\",\"comment\":\"x\"}]",
+                        List.of(Optional.of("opens { and never closes"), Optional.of("x"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("commentsWithJsonSyntax")
+    void readsCommentsContainingJsonSyntax(String json, List<Optional<String>> expected) {
+        // act
+        List<TypeMetadata> metadata = DocumentationSource.parse(json);
+
+        // assert
+        assertThat(metadata).extracting(TypeMetadata::comment).isEqualTo(expected);
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "com.acme.Order|complete(int)|Completes it.",

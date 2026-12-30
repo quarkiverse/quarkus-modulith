@@ -7,11 +7,14 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
+import io.quarkiverse.modulith.core.AllowedDependencies;
 import io.quarkiverse.modulith.core.AllowedDependency;
 import io.quarkiverse.modulith.core.ApplicationModule;
 import io.quarkiverse.modulith.core.ApplicationModules;
@@ -98,10 +101,7 @@ public final class ApplicationModulesExporter {
                     .filter(type -> INITIALIZERS.stream().anyMatch(type::isAssignableTo))
                     .map(JavaType::getName).toList());
         }
-        List<String> allowed = allowedDependencies(module, shared);
-        if (!allowed.isEmpty()) {
-            json.put("allowedDependencies", allowed);
-        }
+        allowedDependencies(modules, module).ifPresent(it -> json.put("allowedDependencies", it));
         Map<String, Set<DependencyType>> dependencies = new TreeMap<>();
         module.getDirectDependencies(modules).stream().forEach(it -> dependencies
                 .computeIfAbsent(it.getTargetModule().getName(), key -> EnumSet.noneOf(DependencyType.class))
@@ -119,14 +119,29 @@ public final class ApplicationModulesExporter {
         return json;
     }
 
-    private List<String> allowedDependencies(ApplicationModule module, List<ApplicationModule> shared) {
+    /**
+     * The {@code allowedDependencies} entry of a module, as Spring Modulith 2.2 exports it. Every writer of the
+     * format uses this method, so that they agree.
+     *
+     * @param modules the modules of the application
+     * @param module the module to list the allowed dependencies of
+     * @return the allowed dependencies without the shared modules, the wildcards expanded into the interfaces they
+     *         stand for; empty when the module allows any dependency, or none and no shared module either. The
+     *         declarations as written when one of them is invalid.
+     */
+    public static Optional<List<String>> allowedDependencies(ApplicationModules modules, ApplicationModule module) {
+        Objects.requireNonNull(modules, "ApplicationModules must not be null!");
+        Objects.requireNonNull(module, "ApplicationModule must not be null!");
+        List<ApplicationModule> shared = modules.getSharedModules();
         try {
-            return module.getAllowedDependencies(modules).stream()
-                    .filter(it -> !shared.contains(it.getTargetModule()))
-                    .map(AllowedDependency::toString)
-                    .toList();
+            AllowedDependencies allowed = module.getAllowedDependencies(modules);
+            return allowed.isEmpty() ? Optional.empty()
+                    : Optional.of(allowed.stream()
+                            .filter(it -> !shared.contains(it.getTargetModule()))
+                            .map(AllowedDependency::toString)
+                            .toList());
         } catch (IllegalArgumentException e) {
-            return module.getAllowedDependencies().orElse(List.of());
+            return module.getAllowedDependencies();
         }
     }
 

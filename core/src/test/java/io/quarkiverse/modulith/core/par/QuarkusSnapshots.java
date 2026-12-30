@@ -33,17 +33,18 @@ final class QuarkusSnapshots {
                         .toList()),
                 ModelSnapshot.sorted(modules.detectViolations().getMessages().stream().map(ModelSnapshot::violation)
                         .toList()),
-                ModelSnapshot.sorted(modules.stream().flatMap(QuarkusSnapshots::details).toList()));
+                ModelSnapshot.sorted(modules.stream().flatMap(module -> details(module, modules)).toList()));
     }
 
-    private static Stream<String> details(ApplicationModule module) {
+    private static Stream<String> details(ApplicationModule module, ApplicationModules modules) {
         return Stream.of(
                 module.getPublishedEventTypes().stream().map(EventType::getType).map(it -> "event " + it.getName()),
                 module.getPublishedEventTypes().stream().flatMap(it -> it.getSources().stream()
                         .map(source -> "source " + it.getType().getName() + " <- " + source.toString(module))),
                 module.getAggregateRoots().stream().map(it -> "aggregate " + it.getName()),
                 module.getValueTypes().stream().map(it -> "value " + it.getName()),
-                module.getBeans().stream().map(ModuleBean::getFullyQualifiedTypeName).map(it -> "bean " + it))
+                module.getBeans().stream().map(ModuleBean::getFullyQualifiedTypeName).map(it -> "bean " + it),
+                Stream.of("allowed " + module.getAllowedDependencies(modules)))
                 .flatMap(it -> it)
                 .map(it -> module.getIdentifier() + " " + it);
     }

@@ -27,6 +27,7 @@ import io.quarkiverse.modulith.events.messaging.runtime.DefaultMessagingTranspor
 import io.quarkiverse.modulith.events.messaging.runtime.JsonPayloads;
 import io.quarkiverse.modulith.events.messaging.runtime.KafkaConnectorMetadata;
 import io.quarkiverse.modulith.events.messaging.runtime.PlainPayloads;
+import io.quarkiverse.modulith.events.messaging.runtime.PulsarConnectorMetadata;
 import io.quarkiverse.modulith.events.messaging.runtime.RabbitConfirmsCheck;
 import io.quarkiverse.modulith.events.messaging.runtime.RabbitConfirmsWarning;
 import io.quarkiverse.modulith.events.messaging.runtime.RabbitConnectorMetadata;
@@ -54,6 +55,8 @@ class EventsMessagingProcessor {
     static final String STRING_SERIALIZER = "org.apache.kafka.common.serialization.StringSerializer";
     static final String KAFKA_CONNECTOR = "smallrye-kafka";
     static final String RABBITMQ_CONNECTOR = "smallrye-rabbitmq";
+    static final String PULSAR_CONNECTOR = "smallrye-pulsar";
+    static final String STRING_SCHEMA = "STRING";
     private static final String CONNECTOR = "connector";
     private static final String EMITTER_SIGNATURE = "Lorg/eclipse/microprofile/reactive/messaging/Emitter"
             + "<Ljava/lang/Object;>;";
@@ -103,6 +106,9 @@ class EventsMessagingProcessor {
         if (connectors.hasAmqp()) {
             builder.addBeanClasses(AmqpConnectorMetadata.class);
         }
+        if (connectors.hasPulsar()) {
+            builder.addBeanClasses(PulsarConnectorMetadata.class);
+        }
         if (connectors.hasRabbitmq()) {
             builder.addBeanClasses(externalization.getMode() == ExternalizationMode.OUTBOX ? RabbitConfirmsCheck.class
                     : RabbitConfirmsWarning.class);
@@ -150,7 +156,9 @@ class EventsMessagingProcessor {
     /**
      * Sets defaults on the generated channels so that a message counts as sent only once the broker stored it: Kafka
      * waits for every in-sync replica ({@code acks=all}) with idempotent retries and serializes JSON payloads with
-     * {@code StringSerializer}, RabbitMQ uses publisher confirms. The defaults are channel properties, so they take
+     * {@code StringSerializer}, RabbitMQ uses publisher confirms. Pulsar writes JSON payloads with the {@code STRING}
+     * schema and needs no delivery default: its connector acknowledges a message once the broker confirmed the send,
+     * whatever the producer settings. The defaults are channel properties, so they take
      * precedence over connector-wide settings and are overridden per channel only; {@code acks} and
      * {@code enable.idempotence} are overridden together, since an idempotent producer needs {@code acks=all}.
      * When the build knows the connector of a channel ({@code mp.messaging.outgoing.<channel>.connector}), only the
@@ -183,6 +191,10 @@ class EventsMessagingProcessor {
             if (connectors.hasRabbitmq() && connector.map(RABBITMQ_CONNECTOR::equals).orElse(true)) {
                 defaults.add(new RunTimeConfigurationDefaultBuildItem(
                         ChannelProperties.outgoing(channel, "publish-confirms"), "true"));
+            }
+            if (json && connectors.hasPulsar() && connector.map(PULSAR_CONNECTOR::equals).orElse(true)) {
+                defaults.add(new RunTimeConfigurationDefaultBuildItem(ChannelProperties.outgoing(channel, "schema"),
+                        STRING_SCHEMA));
             }
         }
         return defaults;

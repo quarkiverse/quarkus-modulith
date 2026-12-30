@@ -1,5 +1,8 @@
 package io.quarkiverse.modulith.testing;
 
+import java.util.List;
+import java.util.Optional;
+
 import io.quarkus.runtime.annotations.ConfigPhase;
 import io.quarkus.runtime.annotations.ConfigRoot;
 import io.smallrye.config.ConfigMapping;
@@ -21,4 +24,12 @@ public interface ModuleTestRuntimeConfig {
      */
     @WithDefault("false")
     boolean threadBoundPublishedEvents();
+
+    /**
+     * Additional package prefixes whose events the {@code PublishedEvents} and {@code Scenario} of a test record,
+     * besides those of the application's base package and of Quarkus Modulith Moments
+     * ({@code io.quarkiverse.modulith.moments}). A prefix matches the package itself and its sub-packages. Use it for
+     * the events of libraries.
+     */
+    Optional<List<String>> publishedEventsPackages();
 }

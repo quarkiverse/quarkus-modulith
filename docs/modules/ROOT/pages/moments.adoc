@@ -94,18 +94,38 @@ The `Moments` bean implements `Now`, so a shift of the time machine is visible t
 
 |`quarkus.modulith.moments.enabled` |`spring.modulith.moments.enabled` |`true` |build
 |`quarkus.modulith.moments.enable-time-machine` |`spring.modulith.moments.enable-time-machine` |`false` |build
-|`quarkus.modulith.moments.granularity` (`seconds`, `minutes`, `hours`, `days`) |`spring.modulith.moments.granularity` (`hours`, `days`; 2.2 adds `minutes`, `seconds`) |`hours` |runtime
+|`quarkus.modulith.moments.granularity` (`seconds`, `minutes`, `hours`, `days`) |`spring.modulith.moments.granularity` (same values since 2.2) |`hours` |runtime
 |`quarkus.modulith.moments.zone-id` |`spring.modulith.moments.zone-id` |`UTC` |runtime
 |`quarkus.modulith.moments.locale` |`spring.modulith.moments.locale` |the JVM default, fixed at build time in a native executable |runtime
 |`quarkus.modulith.moments.quarter-start-month` |`spring.modulith.moments.quarter-start-month` |`january` |runtime
 |`quarkus.modulith.moments.jobs.enabled` |none |`true` |runtime
 |===
 
-`enabled` and `enable-time-machine` decide which beans the build registers, so changing them needs a rebuild. With `enabled=false` there is no `Moments`, `TimeMachine` or `Now` bean and no job. The other settings are read when the application starts.
+`enabled` and `enable-time-machine` decide which beans the build registers, so changing them needs a rebuild. With `enabled=false` there is no `Moments`, `TimeMachine`, `Now` or `MomentsProperties` bean and no job. The other settings are read when the application starts.
 
-At startup the extension registers one Quarkus scheduler job per unit the granularity includes (`modulith-moments-seconds`, `-minutes`, `-hours`, `-days`). Each job uses a Quartz cron expression (the default `quarkus.scheduler.cron-type`) in the configured zone, so the daily job runs at midnight of `zone-id`, and skips an execution while the previous one still runs. The extension forces the scheduler to start. When `quarkus.scheduler.enabled=false`, no job is registered and the time machine still works.
+At startup the extension registers one Quarkus scheduler job per unit the granularity includes (`modulith-moments-seconds`, `-minutes`, `-hours`, `-days`). Each job uses a Quartz cron expression (the default `quarkus.scheduler.cron-type`) in the configured zone, so the daily job runs at midnight of `zone-id`, and skips an execution while the previous one still runs. The extension forces the scheduler to start. When `quarkus.scheduler.enabled=false`, no job is registered. With the time machine there are no jobs at all, see <<time-machine>>.
 
 Set `quarkus.modulith.moments.locale` explicitly, and in a native executable list it in `quarkus.locales` (see <<weeks>>). Without it the week rule comes from the default locale, which a native executable takes from the machine that built it, so the JVM and native builds of the same application could disagree on where a week ends.
+
+[[own-scheduler]]
+=== Scheduling the tasks yourself
+
+`Moments.getTasksToBeScheduled()` returns what the jobs run, as in Spring Modulith 2.2: one `Moments.Task` per unit the granularity includes, the finest first, each with the `Runnable` that publishes the events (`getTask()`) and its cron expression (`getExpression()`). The built-in jobs are registered from the same list. To run the tasks with another scheduler, set `quarkus.modulith.moments.jobs.enabled=false` and schedule them, in the zone of `MomentsProperties.getZoneId()`:
+
+[source,java]
+----
+void schedule(@Observes StartupEvent event, Moments moments, MomentsProperties properties, Scheduler scheduler) {
+    for (Moments.Task task : moments.getTasksToBeScheduled()) {
+        scheduler.newJob("moments-" + task.getExpression())
+                .setCron(task.getExpression())
+                .setTimeZone(properties.getZoneId().getId())
+                .setTask(execution -> task.getTask().run())
+                .schedule();
+    }
+}
+----
+
+The expressions use the Quartz syntax of the Quarkus scheduler, with a seconds field: `* * * * * ?`, `0 * * * * ?`, `0 0 * * * ?` and `0 0 0 * * ?`. Spring Modulith returns `* * * * * *`, `0 * * * * *`, `@hourly` and `@daily`, which mean the same moments. The built-in jobs therefore need the default `quarkus.scheduler.cron-type=quartz`.
 
 There is no catch-up. A tick that does not happen, because the application is stopped at midnight or is being deployed at the end of the month, is not published later, and neither are the week, month, quarter or year events that midnight would have carried. A listener that must not miss a period checks at startup whether the last period it handled is the one before the current one.
 
@@ -114,18 +134,19 @@ There is no catch-up. A tick that does not happen, because the application is st
 
 WARNING: Moments publishes from every instance of the application. With three replicas, every `DayHasPassed`, `MonthHasPassed` and `QuarterHasPassed` is published three times, and a listener that closes the quarter runs three times. Spring Modulith behaves the same.
 
-Either let a single instance publish, by setting `quarkus.modulith.moments.jobs.enabled=false` (or `QUARKUS_MODULITH_MOMENTS_JOBS_ENABLED=false`) on all the others, for example a separate deployment of one replica with the jobs on, or make the listeners idempotent, for example by recording the period they handled and skipping one they have already seen. With the jobs off, an instance publishes no event on its own, and `Now` and the time machine still work. At startup the extension logs whether this instance publishes.
+Either let a single instance publish, by setting `quarkus.modulith.moments.jobs.enabled=false` (or `QUARKUS_MODULITH_MOMENTS_JOBS_ENABLED=false`) on all the others, for example a separate deployment of one replica with the jobs on, or make the listeners idempotent, for example by recording the period they handled and skipping one they have already seen. With the jobs off, an instance publishes no event on its own, and `Now` still works. At startup the extension logs whether this instance publishes.
 
 Hours are local times of `zone-id`, computed like Spring Modulith with `LocalDateTime` arithmetic. Across daylight saving transitions this means, for `Europe/Berlin`:
 
 * Spring forward (March 29th 2026, 02:00 becomes 03:00): the hourly job at 03:00 publishes `HourHasPassed` for 02:00, an hour that did not exist on the wall clock, and no event covers the real hour from 01:00 to 03:00 as one.
 * Fall back (October 25th 2026, 03:00 becomes 02:00): the hourly jobs at 02:00 CEST and at 02:00 CET both publish `HourHasPassed` for 01:00, and the hour from 02:00 to 03:00 is published once.
-* `TimeMachine.shiftBy` counts local hours the same way: two real hours across the spring transition publish 01:00, 02:00 and 03:00, across the autumn transition only 02:00.
+* `TimeMachine.shiftBy` publishes what the jobs would have published in the time it passes, with the clock at the moment of each tick: two real hours from 01:30 across the spring transition publish 02:00 (at 03:00) and 03:00 (at 04:00), across the autumn transition from 01:30 CEST 01:00 twice (at 02:00 CEST and at 02:00 CET), like the hourly jobs. Before 2.2 it stepped through local hours and published 01:00, 02:00 and 03:00 in spring, and only 02:00 in autumn.
 
 Use `UTC`, the default, when every hour must be published exactly once.
 
 include::includes/quarkus-modulith-moments.adoc[leveloffset=+1, opts=optional]
 
+[[time-machine]]
 == The time machine in tests
 
 Set `enable-time-machine` in the test profile:
@@ -135,7 +156,9 @@ Set `enable-time-machine` in the test profile:
 %test.quarkus.modulith.moments.enable-time-machine=true
 ----
 
-The `Moments` bean is then a `TimeMachine`, injectable as `TimeMachine`, `Moments` or `Now`. `shiftBy(Duration)` moves the time forward and fires every event of the boundaries it passes, in chronological order, synchronously on the calling thread (module listeners still run as configured, asynchronously by default). A negative duration moves the time backward and fires nothing. `reset()` drops every shift.
+The `Moments` bean is then a `TimeMachine`, injectable as `TimeMachine`, `Moments` or `Now`. `shiftBy(Duration)` moves the time forward and fires every event of the boundaries it passes, in chronological order, synchronously on the calling thread (module listeners still run as configured, asynchronously by default). A negative duration moves the time backward at once and fires nothing. `reset()` drops every shift.
+
+The clock moves with the events, as in Spring Modulith 2.2: while an event is published, `now()` is the moment that event is due (midnight for the events of a day, the full hour for an `HourHasPassed`), and after `shiftBy` returns it is the start plus the whole duration. A listener that asks `Now` for the time while it handles a `DayHasPassed` therefore sees the day that has just begun, not the time the test started at. Observers that run asynchronously may see a later moment of the same shift.
 
 [source,java]
 ----
@@ -154,7 +177,7 @@ class InvoicingTest {
 }
 ----
 
-The scheduler jobs keep running with the time machine. For tests that assert exact event lists, set `quarkus.scheduler.enabled=false` or use `granularity=days` so a real tick cannot add an event.
+With the time machine no scheduler job is registered and the extension does not force the scheduler to start, as in Spring Modulith 2.2: only `shiftBy` publishes events, so a real tick cannot add one to what a test asserts. `quarkus.modulith.moments.jobs.enabled` has no effect then. Before 2.2 the jobs kept running next to the time machine. `getTasksToBeScheduled()` still returns the tasks.
 
 == A custom clock
 
@@ -210,16 +233,15 @@ Jackson 2 (Quarkus 3) and Jackson 3 (Quarkus 4) write some properties differentl
 == Differences from Spring Modulith
 
 * Configuration names start with `quarkus.modulith.moments` instead of `spring.modulith.moments`. `enabled` and `enable-time-machine` are build-time properties.
-* `granularity` also accepts `minutes` and `seconds`, with `MinuteHasPassed` and `SecondHasPassed`, which Spring Modulith adds in 2.2.
-* Jobs are registered programmatically with the Quarkus scheduler, in the configured zone. Spring's `@Scheduled(cron = "@daily")` runs at midnight of the JVM's zone.
+* Jobs are registered programmatically with the Quarkus scheduler, in the configured zone. Spring schedules its tasks with a `ScheduledTaskRegistrar`, at midnight of the JVM's zone. `Moments.Task.getExpression()` returns Quartz expressions (see <<own-scheduler>>).
 * `jobs.enabled` turns the jobs off on an instance, so that only one instance of a cluster publishes (see <<clusters>>). Spring Modulith has no such switch.
 * An observer that throws on one event does not stop the other events of the same moment. In Spring Modulith a failing `DayHasPassed` listener also loses the week, month, quarter and year events of that day.
-* `MomentsProperties` is a plain value object. Create one with `MomentsProperties.defaults()` and the `with…` methods, or `MomentsProperties.of(…)`; there is no `DEFAULTS` constant, because the default locale must not be frozen into a native image.
+* `MomentsProperties` is a bean, as in Spring Modulith, built from the configuration, and a default bean: one the application produces replaces it. To create one yourself use `MomentsProperties.defaults()` and the `with…` methods, or `MomentsProperties.of(…)`; there is no `DEFAULTS` constant, because the default locale must not be frozen into a native image.
 * `Moments` and `TimeMachine` take a CDI `Event<Object>` instead of an `ApplicationEventPublisher`. `TimeMachine.shiftBy` and `reset` return the `TimeMachine`.
 * `QuarterHasPassed` adds `getYear()` and `getQuarter()`, `ShiftedQuarter` adds `getStartMonth()`.
 * Fixed behavior:
-** `TimeMachine.shiftBy` with hourly granularity publishes the hour that has passed (shifting from 13:30 to 14:30 publishes 13:00), like the hourly job. Spring publishes the hour that starts.
-** With daily granularity, `shiftBy` publishes a day only when midnight is passed. Spring stepped from the current hour by whole days and could publish a day that had not ended.
+** `TimeMachine.shiftBy` replays the ticks of the jobs on the timeline, so it publishes the same events as the jobs across a daylight saving transition and its clock never goes back while it moves forward. Spring steps through local date-times, which skips or repeats hours of the wall clock in zones with daylight saving time.
+** A shift that an observer applies while `shiftBy` publishes is kept. Spring overwrites it with the next step.
 ** `ShiftedQuarter` ends on the last day of its third month. Spring kept the day of the unshifted end, so with `quarter-start-month=february` the second quarter ended on July 30th and July 31st belonged to no quarter (`getShiftedQuarter` threw `IllegalStateException`). A quarter ending in February ends on the 28th or 29th depending on the year.
 ** The year of `QuarterHasPassed` is the year the fiscal year starts in, which is what `getStartDate()` and `getEndDate()` assume. For a quarter that ends in January, Spring used the calendar year of the end, so the dates pointed a year ahead.
 ** `WeekHasPassed.getStartDate()` returns the first day of the week of the event's locale and uses week-based years, matching how the event is computed. Spring always returned a Monday and used the plain week of year. Weeks are therefore between 1 and 53; Spring also accepted 0.

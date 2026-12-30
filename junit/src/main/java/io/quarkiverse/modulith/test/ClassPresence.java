@@ -7,6 +7,7 @@ final class ClassPresence {
 
     static final String ASSERTJ = "org.assertj.core.api.AssertProvider";
     static final String NARAYANA = "io.quarkus.narayana.jta.QuarkusTransaction";
+    static final String HIBERNATE_ORM = "io.quarkus.hibernate.orm.PersistenceUnit";
 
     private ClassPresence() {
     }

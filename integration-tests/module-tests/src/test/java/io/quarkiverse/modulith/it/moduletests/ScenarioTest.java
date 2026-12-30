@@ -30,6 +30,7 @@ import io.quarkus.test.junit.QuarkusTest;
 class ScenarioTest {
 
     private static final Duration WAIT = Duration.ofSeconds(5);
+    private static final Duration SHORT_WAIT = Duration.ofMillis(300);
 
     @Inject
     Inventory inventory;
@@ -267,5 +268,78 @@ class ScenarioTest {
 
         // assert
         assertThat(failure).isInstanceOf(ConditionTimeoutException.class).hasMessageContaining("150 milliseconds");
+    }
+
+    @Test
+    void noEventArrivesWithinTheWaitTime(Scenario scenario) {
+        // arrange
+        List<String> cleaned = new ArrayList<>();
+
+        // act
+        scenario.publish(new OrderCancelled("o-n1"))
+                .andCleanup(() -> cleaned.add("cleaned"))
+                .andWaitAtMost(SHORT_WAIT)
+                .forEventOfType(StockReduced.class)
+                .matchingMappedValue(StockReduced::sku, "sku-n1")
+                .notToArrive();
+
+        // assert
+        assertThat(cleaned).containsExactly("cleaned");
+    }
+
+    @Test
+    void anEventNotMatchingTheConstraintsMayArrive(Scenario scenario) {
+        // arrange
+        List<String> verified = new ArrayList<>();
+
+        // act
+        scenario.stimulate(() -> orders.place("sku-n2", 1))
+                .andWaitAtMost(SHORT_WAIT)
+                .forEventOfType(OrderPlaced.class)
+                .matchingMappedValue(OrderPlaced::sku, "sku-other")
+                .notToArriveAndVerify(verified::add);
+
+        // assert
+        assertThat(verified).hasSize(1).first().asString().startsWith("o-");
+    }
+
+    @Test
+    void anUnexpectedEventFailsTheScenario(Scenario scenario) {
+        // arrange
+        List<String> cleaned = new ArrayList<>();
+        var result = scenario.publish(new OrderPlaced("o-n3", "sku-n3", 1))
+                .andCleanup(() -> cleaned.add("cleaned"))
+                .andWaitAtMost(WAIT)
+                .forEventOfType(StockReduced.class)
+                .matchingMappedValue(StockReduced::sku, "sku-n3");
+
+        // act
+        Throwable failure = catchThrowable(result::notToArrive);
+
+        // assert
+        assertThat(failure).isInstanceOf(AssertionError.class).hasMessageStartingWith(
+                "Expected no event of type io.quarkiverse.modulith.it.moduletests.inventory.StockReduced (potentially "
+                        + "further constrained using matching clauses above) to be published but found one in [ ")
+                .hasMessageContaining("StockReduced[sku=sku-n3, left=99]");
+        assertThat(cleaned).containsExactly("cleaned");
+    }
+
+    @Test
+    void noFurtherEventIsExpectedAfterAStateChange(Scenario scenario) {
+        // arrange
+        List<Integer> verified = new ArrayList<>();
+        var result = scenario.publish(new OrderPlaced("o-n4", "sku-n4", 1))
+                .andWaitAtMost(WAIT)
+                .andWaitForStateChange(() -> inventory.stockOf("sku-n4"), stock -> stock == 99);
+
+        // act
+        result.andExpect(OrderCancelled.class).notToArrive();
+        Throwable failure = catchThrowable(() -> result.andExpect(OrderPlaced.class).notToArrive());
+        result.andVerify(stock -> verified.add(stock));
+
+        // assert
+        assertThat(failure).isInstanceOf(AssertionError.class).hasMessageStartingWith(
+                "Expected no event of type io.quarkiverse.modulith.it.moduletests.order.OrderPlaced");
+        assertThat(verified).containsExactly(99);
     }
 }

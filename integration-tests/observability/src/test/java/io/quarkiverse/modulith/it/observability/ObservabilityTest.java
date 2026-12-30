@@ -3,10 +3,14 @@ package io.quarkiverse.modulith.it.observability;
 import static io.restassured.RestAssured.given;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 
 import java.time.Duration;
 import java.util.Map;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 
 @QuarkusTest
@@ -29,6 +34,7 @@ class ObservabilityTest {
             + "module_invocation_type=\"bean\",module_name=\"Orders\"}";
     static final String FAILED = "modulith_event_publications{status=\"failed\"}";
     static final String RESOURCE = "Orders > i.q.m.i.o.o.OrderResource.place(j.l.String)";
+    static final String SHIPPING = "Shipping > i.q.m.i.o.s.ShippingListener.on(i.q.m.i.o.o.OrderPlaced)";
     static final String LISTENER = "Inventory > i.q.m.i.o.i.InventoryListener.on(i.q.m.i.o.o.OrderPlaced)";
 
     @BeforeEach
@@ -54,6 +60,38 @@ class ObservabilityTest {
                         "module.method", "place")))
                 .body("find { it.name == '" + LISTENER + "' }.attributes.'module.invocation-type'",
                         equalTo("event-listener")));
+    }
+
+    @Test
+    void tagsTheServerSpanWithTheModuleTheRequestEnters() {
+        // arrange
+        String id = "44";
+
+        // act
+        given().post("/orders/" + id).then().statusCode(200);
+
+        // assert
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> given().get("/telemetry/spans").then()
+                .body(serverSpan(id) + ".attributes", allOf(hasEntry("module.identifier", "order"),
+                        hasEntry("module.name", "Orders"), hasEntry("module.invocation-type", "bean"),
+                        not(hasKey("module.method")))));
+    }
+
+    @Test
+    void keepsTheTransactionalListenerInTheTraceOfTheRequest() {
+        // arrange
+        String id = "45";
+
+        // act
+        given().post("/orders/" + id).then().statusCode(200);
+
+        // assert
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            JsonPath spans = given().get("/telemetry/spans").jsonPath();
+            String trace = spans.getString(serverSpan(id) + ".traceId");
+            assertThat(trace, notNullValue());
+            assertThat(spans.getList("findAll { it.name == '" + SHIPPING + "' }.traceId"), hasItem(trace));
+        });
     }
 
     @Test
@@ -113,6 +151,13 @@ class ObservabilityTest {
         // assert
         response.then().statusCode(200).body("order.displayName", equalTo("Orders"))
                 .body("inventory.dependencies.target", hasItem("order"));
+    }
+
+    /**
+     * @return the path of the server span of the request that placed the order
+     */
+    static String serverSpan(String id) {
+        return "find { it.kind == 'SERVER' && it.attributes.'url.path' == '/orders/" + id + "' }";
     }
 
     /**

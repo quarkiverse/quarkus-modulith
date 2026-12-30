@@ -12,11 +12,8 @@
     <description>Writes module documentation (C4 and UML PlantUML, Mermaid, module canvases) from a plain test</description>
 
     <properties>
-        <spring-modulith.version>2.1.2</spring-modulith.version>
-        <spring-boot.version>4.1.2</spring-boot.version>
         <jmolecules.version>2.0.1</jmolecules.version>
-        <spring-framework.version>7.0.9</spring-framework.version>
-        <json-path.version>2.10.0</json-path.version>
+        <json-path.version>3.0.0</json-path.version>
     </properties>
 
     <dependencies>
@@ -41,7 +38,7 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Spring Modulith 2.1.2 runs the same fixtures for the parity tests -->
+        <!-- Spring Modulith 2.2.0 runs the same fixtures for the parity tests -->
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-docs</artifactId>

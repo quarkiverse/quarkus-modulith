@@ -12,6 +12,7 @@ import jakarta.enterprise.event.Event;
 
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
+import org.awaitility.core.ConditionTimeoutException;
 
 /**
  * A stimulus of a {@link Scenario} and how to wait for its outcome. Spring Modulith declares it as
@@ -118,6 +119,25 @@ public final class When<T> {
             S awaited = customizer.apply(Awaitility.await()).until(supplier, condition::test);
             verifications.accept(result);
             return new ExecutionResult<>(awaited, result);
+        } finally {
+            cleanup.accept(result);
+        }
+    }
+
+    /**
+     * Runs the stimulus and expects the condition not to become true within the wait time: the wait timing out is the
+     * success, after which the verifications run. Finally runs the cleanup.
+     *
+     * @param failure the error to throw when the condition became true
+     */
+    <S> void awaitAbsenceInternal(Consumer<T> verifications, Callable<S> supplier, Predicate<? super S> condition,
+            Supplier<AssertionError> failure) {
+        T result = stimulus.apply(scenario.transactions(), scenario.publisher());
+        try {
+            customizer.apply(Awaitility.await()).until(supplier, condition::test);
+            throw failure.get();
+        } catch (ConditionTimeoutException expected) {
+            verifications.accept(result);
         } finally {
             cleanup.accept(result);
         }

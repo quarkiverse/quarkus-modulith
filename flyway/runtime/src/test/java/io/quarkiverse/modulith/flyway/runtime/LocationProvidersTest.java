@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import db.migration.billing.V2__Backfill;
 import db.migration.shipping.V1__Shipments;
+import db.migration.shipping.tracking.V1__Tracking;
 
 class LocationProvidersTest {
 
@@ -23,8 +24,10 @@ class LocationProvidersTest {
     @Test
     void keepsTheResourcesOfTheFolders() {
         // arrange
-        LocationResourceProvider billing = new LocationResourceProvider(ALL, List.of("db/migration/billing/"));
-        LocationResourceProvider audit = new LocationResourceProvider(ALL, List.of("db/migration/audit/"));
+        LocationResourceProvider billing = new LocationResourceProvider(ALL, List.of("db/migration/billing/"),
+                List.of());
+        LocationResourceProvider audit = new LocationResourceProvider(ALL, List.of("db/migration/audit/"),
+                List.of());
 
         // act
         Collection<LoadableResource> resources = billing.getResources("V", new String[] { ".sql" });
@@ -44,9 +47,49 @@ class LocationProvidersTest {
 
         // act
         Collection<Class<? extends JavaMigration>> classes = new LocationClassProvider(all,
-                List.of("db/migration/billing/")).getClasses();
+                List.of("db/migration/billing/"), List.of()).getClasses();
 
         // assert
         assertThat(classes).containsExactly(V2__Backfill.class);
+    }
+
+    @Test
+    void leavesTheResourcesOfNestedModulesToThem() {
+        // arrange
+        LoadableResource shipping = new NamedResource("db/migration/shipping/V1__shipments.sql");
+        LoadableResource tracking = new NamedResource("db/migration/shipping/tracking/V1__events.sql");
+        LoadableResource trackingNotes = new NamedResource("db/migration/shipping/tracking_notes/V2__notes.sql");
+        FixedResourceProvider all = new FixedResourceProvider(List.of(ROOT, shipping, tracking, trackingNotes));
+        LocationResourceProvider outer = new LocationResourceProvider(all, List.of("db/migration/shipping/"),
+                List.of("db/migration/shipping/tracking/"));
+        LocationResourceProvider nested = new LocationResourceProvider(all, List.of("db/migration/shipping/tracking/"),
+                List.of());
+        LocationResourceProvider onlyNested = new LocationResourceProvider(new FixedResourceProvider(List.of(tracking)),
+                List.of("db/migration/shipping/"), List.of("db/migration/shipping/tracking/"));
+
+        // act
+        Collection<LoadableResource> ofOuter = outer.getResources("V", new String[] { ".sql" });
+        Collection<LoadableResource> ofNested = nested.getResources("V", new String[] { ".sql" });
+
+        // assert
+        assertThat(ofOuter).containsExactly(shipping, trackingNotes);
+        assertThat(ofNested).containsExactly(tracking);
+        assertThat(onlyNested.hasFiles()).isFalse();
+    }
+
+    @Test
+    void leavesTheJavaMigrationsOfNestedModulesToThem() {
+        // arrange
+        ClassProvider<JavaMigration> all = () -> List.of(V2__Backfill.class, V1__Shipments.class, V1__Tracking.class);
+
+        // act
+        Collection<Class<? extends JavaMigration>> ofOuter = new LocationClassProvider(all,
+                List.of("db/migration/shipping/"), List.of("db/migration/shipping/tracking/")).getClasses();
+        Collection<Class<? extends JavaMigration>> ofNested = new LocationClassProvider(all,
+                List.of("db/migration/shipping/tracking/"), List.of()).getClasses();
+
+        // assert
+        assertThat(ofOuter).containsExactly(V1__Shipments.class);
+        assertThat(ofNested).containsExactly(V1__Tracking.class);
     }
 }

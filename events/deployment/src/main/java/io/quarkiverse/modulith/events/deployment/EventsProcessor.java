@@ -17,7 +17,7 @@ import io.quarkiverse.modulith.deployment.ModuleListenersBuildItem;
 import io.quarkiverse.modulith.deployment.events.RegistryRoutingBuildItem;
 import io.quarkiverse.modulith.events.config.EventsFixedConfig;
 import io.quarkiverse.modulith.events.core.EventPublicationRepository;
-import io.quarkiverse.modulith.events.jackson.JacksonEventSerializer;
+import io.quarkiverse.modulith.events.registry.AbandonPolicies;
 import io.quarkiverse.modulith.events.registry.DefaultAbandonedEventPublications;
 import io.quarkiverse.modulith.events.registry.DefaultEventPublicationRegistry;
 import io.quarkiverse.modulith.events.registry.EventPublicationJobs;
@@ -50,9 +50,12 @@ class EventsProcessor {
         return new FeatureBuildItem(FEATURE);
     }
 
+    /**
+     * Used by the registry and by the outbox drain, which exists without the registry too. Removed when neither does.
+     */
     @BuildStep
-    AdditionalBeanBuildItem serializer() {
-        return AdditionalBeanBuildItem.unremovableOf(JacksonEventSerializer.class);
+    AdditionalBeanBuildItem abandonPolicies() {
+        return new AdditionalBeanBuildItem(AbandonPolicies.class);
     }
 
     /**

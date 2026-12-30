@@ -29,6 +29,12 @@ import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.M
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.MetaUser;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.Molecule;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.Plain;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.Routed;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.RoutedBase;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.RoutedEvent;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.RoutedMember;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.RoutedMeta;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.scan.SpringAnnotated;
 
 class ExternalizedTypeScannerTest {
 
@@ -37,7 +43,8 @@ class ExternalizedTypeScannerTest {
     private static Map<DotName, List<AnnotationInstance>> scan() throws IOException {
         Index index = Index.of(Externalized.class, org.jmolecules.event.annotation.Externalized.class,
                 Annotated.class, Marker.class, Implementor.class, AbstractBase.class, Derived.class, Meta.class,
-                MetaUser.class, MetaMeta.class, MetaMetaUser.class, Molecule.class, BlankMolecule.class, Plain.class);
+                MetaUser.class, MetaMeta.class, MetaMetaUser.class, Molecule.class, BlankMolecule.class, Plain.class,
+                org.springframework.modulith.events.Externalized.class, SpringAnnotated.class);
         return new ExternalizedTypeScanner(index, index).scan();
     }
 
@@ -49,7 +56,7 @@ class ExternalizedTypeScannerTest {
         // assert
         assertThat(types.keySet()).extracting(DotName::toString).containsExactly(SCAN + "Annotated",
                 SCAN + "BlankMolecule", SCAN + "Derived", SCAN + "Implementor", SCAN + "MetaMetaUser",
-                SCAN + "MetaUser", SCAN + "Molecule");
+                SCAN + "MetaUser", SCAN + "Molecule", SCAN + "SpringAnnotated");
     }
 
     @ParameterizedTest
@@ -60,7 +67,8 @@ class ExternalizedTypeScannerTest {
             "Implementor|marker|marker",
             "MetaMetaUser|meta::#{#this.id()}|meta::#{#this.id()}",
             "MetaUser|meta::#{#this.id()}|meta::#{#this.id()}",
-            "Molecule|jmolecules|jmolecules,quarkus"
+            "Molecule|jmolecules|jmolecules,quarkus",
+            "SpringAnnotated|spring::#{#this.id()}|spring::#{#this.id()}"
     })
     void readsTheDeclarations(String type, String declaration, String declarations) throws IOException {
         // arrange
@@ -87,6 +95,53 @@ class ExternalizedTypeScannerTest {
         // assert
         assertThat(scanner.annotationTypes()).extracting(DotName::toString).containsExactly(
                 Externalized.class.getName(), SCAN + "DoubleMeta", SCAN + "Meta", SCAN + "MetaMeta");
+    }
+
+    @Test
+    void knowsSpringModulithsAnnotationWhenItIsOnTheClassPath() throws IOException {
+        // arrange
+        Index index = Index.of(org.springframework.modulith.events.Externalized.class, SpringAnnotated.class);
+        ExternalizedTypeScanner scanner = new ExternalizedTypeScanner(index, index);
+
+        // act
+        scanner.scan();
+
+        // assert
+        assertThat(scanner.annotationTypes()).containsExactly(ExternalizedTypeScanner.SPRING_EXTERNALIZED);
+    }
+
+    @Test
+    void findsTheTypesThatCarryARoutingAnnotationOfTheApplication() throws IOException {
+        // arrange
+        Index index = Index.of(Externalized.class, Routed.class, RoutedMeta.class, RoutedBase.class, RoutedEvent.class,
+                RoutedMember.class, Annotated.class);
+        ExternalizedTypeScanner scanner = new ExternalizedTypeScanner(index, index,
+                Set.of(DotName.createSimple(Routed.class)));
+
+        // act
+        Map<DotName, List<AnnotationInstance>> externalized = scanner.scan();
+        Map<DotName, List<AnnotationInstance>> routed = scanner.scanRoutingAnnotations();
+        Set<String> declarations = scanner.routingDeclarations(routed.get(DotName.createSimple(RoutedEvent.class)));
+
+        // assert
+        assertThat(externalized.keySet()).containsExactly(DotName.createSimple(Annotated.class));
+        assertThat(routed.keySet()).containsExactly(DotName.createSimple(RoutedEvent.class));
+        assertThat(declarations).containsExactlyInAnyOrder("meta-routed", "{event.id}", "routed::{event.id}");
+        assertThat(scanner.annotationTypes()).extracting(DotName::toString).containsExactly(
+                Externalized.class.getName(), SCAN + "Routed", SCAN + "RoutedMeta");
+    }
+
+    @Test
+    void findsNoRoutedTypesWithoutRoutingAnnotations() throws IOException {
+        // arrange
+        Index index = Index.of(Routed.class, RoutedEvent.class, RoutedBase.class, RoutedMeta.class);
+
+        // act
+        Map<DotName, List<AnnotationInstance>> routed = new ExternalizedTypeScanner(index, index)
+                .scanRoutingAnnotations();
+
+        // assert
+        assertThat(routed).isEmpty();
     }
 
     @Test

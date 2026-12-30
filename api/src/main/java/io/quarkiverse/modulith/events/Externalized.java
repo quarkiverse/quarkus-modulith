@@ -8,8 +8,9 @@ import java.lang.annotation.Target;
 
 /**
  * Marks an event type to be published to a message broker, in addition to the module listeners, like Spring
- * Modulith's {@code @Externalized}. jMolecules' {@code org.jmolecules.event.annotation.Externalized} is honored the same
- * way. The annotation is found on the event type, its superclasses and interfaces, and on annotations of those.
+ * Modulith's {@code @Externalized}. Spring Modulith's own {@code org.springframework.modulith.events.Externalized} and
+ * jMolecules' {@code org.jmolecules.event.annotation.Externalized} are honored the same way. The annotation is found on the
+ * event type, its superclasses and interfaces, and on annotations of those.
  * <p>
  * The routing target is written {@code target} or {@code target::key}. The broker decides what a target is: a Kafka
  * topic, a RabbitMQ exchange, a JMS destination. Either part may be an expression evaluated against the event, which

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -162,14 +163,15 @@ public class SharedSessionTest {
         // act
         Throwable thrown = catchThrowable(() -> QuarkusTransaction.requiringNew().run(() -> {
             QuarkusTransaction.setRollbackOnly();
-            results.addAll(List.of(repository.claim(id, ELIGIBLE, T0, T1), repository.markProcessing(id),
+            results.addAll(List.of(repository.markAbandoned(id, T1, Optional.empty()),
+                    repository.claim(id, ELIGIBLE, T0, T1), repository.markProcessing(id),
                     repository.markStalePublicationsFailed(Status.PUBLISHED, T1),
                     repository.deletePublicationsCounting(List.of(id))));
         }));
 
         // assert
         assertThat(thrown).hasCauseInstanceOf(RollbackException.class);
-        assertThat(results).containsExactly(false, false, 0, 0);
+        assertThat(results).containsExactly(false, false, false, 0, 0);
         assertThat(repository.findIncompletePublications()).singleElement()
                 .satisfies(kept -> assertThat(kept.getStatus()).isEqualTo(Status.PUBLISHED))
                 .satisfies(kept -> assertThat(kept.getCompletionAttempts()).isZero());

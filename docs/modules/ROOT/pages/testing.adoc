@@ -81,7 +81,24 @@ With `DEBUG` enabled for `io.quarkiverse.modulith.deployment.moduletest` the bui
 |the module under test and all its dependencies, transitively
 |===
 
-Shared modules declared with `@Modulith(sharedModules = ...)` always start. The annotation's attributes match Spring Modulith's:
+Shared modules declared with `@Modulith(sharedModules = ...)` always start.
+
+Which dependencies count is a build-time property, `quarkus.modulith.test.bootstrap-dependencies`:
+
+[cols="1,3"]
+|===
+|Value |Modules the bootstrap modes follow
+
+|`all` (default)
+|every module the module under test refers to, whatever the kind of the reference: injected beans, listened events, entities and other types
+
+|`components`
+|only the modules whose beans the beans of the module under test inject, as Spring Modulith does. A module whose events the module under test only listens to is not started
+|===
+
+With `all`, a module that only listens to the events of another module starts that module too, and that module's beans then need their own dependencies. With `components` the listening module starts alone, and the test publishes the events it reacts to. Set the property for all module tests in `application.properties` (`%test.quarkus.modulith.test.bootstrap-dependencies=components`) or for one profile in `additionalConfigOverrides()`. Planned for 3.0: the default becomes `components`.
+
+The annotation's attributes match Spring Modulith's:
 
 [source,java]
 ----
@@ -98,32 +115,79 @@ class ShippingModuleTest {
 * `extraIncludes`: identifiers of modules to start in addition. Unknown identifiers fail the build.
 * `module`: the module under test, by identifier or package, when the test is not in the module's package.
 * `verifyAutomatically` (default `true`): the module test build fails on any module rule violation, also when `quarkus.modulith.verification.mode` is `warn`.
+* `restrictEntities` (default `false`, not in Spring Modulith): Hibernate ORM only maps the <<module-test-entities,entities of the started modules>>.
 
-The profile methods `module()`, `bootstrapMode()`, `extraModules()`, `verifyAutomatically()` and `additionalConfigOverrides()` can be overridden instead, which also works without the annotation (with `@QuarkusTest` and `@EnableScenarios`). Each profile means a separate build and start of the application, so keep their number small.
+The profile methods `module()`, `bootstrapMode()`, `extraModules()`, `verifyAutomatically()`, `restrictEntities()`, `additionalEntityPackages()` and `additionalConfigOverrides()` can be overridden instead, which also works without the annotation (with `@QuarkusTest` and `@EnableScenarios`). Each profile means a separate build and start of the application, so keep their number small.
 
-Like Spring Modulith's `ModuleTestExecution`, a module test builds its model with the `io.quarkiverse.modulith.core.ApplicationModulesFactory` registered in `META-INF/services/io.quarkiverse.modulith.core.ApplicationModulesFactory` (usually in `src/test/resources`), when there is one: the build passes it the `@Modulith` type and uses the modules it returns, for example `TestApplicationModules.of(type)` to slice an application of test fixtures. Without a factory, or without a `@Modulith` type, and in builds that are no module test, the build analyzes the application itself.
+The profile takes the annotation from its own class, else from the closest class that encloses it. `@Nested` test classes run in the module test of the enclosing class, and their methods can declare the same parameters. Quarkus does not allow `@TestProfile` on `@Nested` classes, so a nested class cannot start other modules than its enclosing class. When the suite also has tests without a profile, Quarkus logs for those a warning that the enclosing class "cannot be vetoed because it declares a matching @Nested test": the class stays a bean of that application, which starts all modules, so its injection points are satisfied.
 
-A test method can declare a `ModuleTestExecution` parameter to look at the setup: the module under test, the bootstrap mode, the started dependencies, extra and shared modules, their base packages, and `includes(className)`.
+[source,java]
+----
+@ApplicationModuleTest(BootstrapMode.DIRECT_DEPENDENCIES)
+@TestProfile(OrderModuleTest.Profile.class)
+class OrderModuleTest {
+
+    public static class Profile extends ApplicationModuleTestProfile {
+    }
+
+    @Nested
+    class WhenAnOrderIsPlaced {
+
+        @Test
+        void publishesOrderPlaced(Scenario scenario, ModuleTestExecution execution) {
+            // …
+        }
+    }
+}
+----
+
+Like Spring Modulith's `ModuleTestExecution` and its runtime bootstrap, the build creates its model with the `io.quarkiverse.modulith.core.ApplicationModulesFactory` registered in `META-INF/services/io.quarkiverse.modulith.core.ApplicationModulesFactory` (usually in `src/test/resources`), when there is one: the build passes it the `@Modulith` type and uses the modules it returns, for example `TestApplicationModules.of(type)` to slice an application of test fixtures. Since 2.2 this holds for every build that sees the registration, so also for a plain `@QuarkusTest`, not only for module tests; the factory then decides what the model is made of, and `quarkus.modulith.base-package`, the detection strategy and the other settings of the build's own analysis do not apply. Without a factory, or without a `@Modulith` type, the build analyzes the application itself.
+
+A test method can declare a `ModuleTestExecution` parameter to look at the setup: the module under test, the bootstrap mode (`getBootstrapMode().getDepth()` gives its `DependencyDepth`), the started dependencies, extra and shared modules, their base packages (`getBasePackages()` as names, `getBootstrapPackages()` as `JavaPackages`), `isIncludedInExecution(…)` by module name or `ApplicationModuleIdentifier`, and `includes(className)`. `verify()` checks the module rules of the whole application, `verifyModule()` only the dependencies of the module under test.
 
 [[efferent-dependencies]]
 === Dealing with efferent dependencies
 
 If the module under test injects a bean of a module that is not started, the build fails with an unsatisfied dependency. Rather than starting more modules, provide a test double: an `@Alternative @Priority(1)` bean in the test sources, or a mock with `@InjectMock` from `quarkus-junit-mockito` when the bean is normal scoped. Many such dependencies usually mean the modules are coupled too tightly and should rather talk through events.
 
+[[module-test-entities]]
 === Hibernate ORM entities
 
-Quarkus assigns entities to persistence units from the build-time index, and an extension cannot narrow that per test. Entities of modules that are not started therefore stay mapped. To leave them out, set the persistence unit packages for the profile:
+A module test leaves out the beans of the modules it does not start, but Hibernate ORM still maps the entities of all modules: Quarkus assigns entities to persistence units while it builds the application, and no extension can take an entity out of a persistence unit. `restrictEntities` narrows the mapping for the test:
 
 [source,java]
 ----
-public static class Profile extends ApplicationModuleTestProfile {
+@ApplicationModuleTest(restrictEntities = true)
+@TestProfile(InventoryModuleTest.Profile.class)
+class InventoryModuleTest {
 
-    @Override
-    protected Map<String, String> additionalConfigOverrides() {
-        return Map.of("quarkus.hibernate-orm.packages", "com.acme.inventory,com.acme.shared");
+    public static class Profile extends ApplicationModuleTestProfile {
     }
 }
 ----
+
+Before Quarkus builds the test application, the profile builds the module model and sets `quarkus.hibernate-orm.packages` to the base packages of the started modules: the module under test, the dependencies of the bootstrap mode, the extra modules and the shared modules. Hibernate ORM then maps the entities and mapped superclasses in these packages and their sub-packages only, and creates the schema for them only. It is off by default, and a profile can override `restrictEntities()` instead of using the annotation attribute.
+
+The build asks the same code for the modules it starts, and fails the module test if the packages the profile set do not cover them. That happens when the profile sees another module model than the build, for example because the base package or the shared modules are only configured in a place the profile does not read (it reads system properties, environment variables, `application.properties` and `META-INF/microprofile-config.properties`). Set `quarkus.hibernate-orm.packages` in `additionalConfigOverrides()` then.
+
+The profile leaves the packages alone and logs one warning with the reason when:
+
+* Hibernate ORM is not on the class path;
+* `quarkus.hibernate-orm.packages` is already set in `additionalConfigOverrides()`, a system property, an environment variable or `application.properties`. Your value is never overridden;
+* the application configures a named persistence unit (`quarkus.hibernate-orm."name".…`) in one of these places. Assign the packages of each unit yourself;
+* the module model cannot be built before Quarkus starts: no `@Modulith` type encloses the test class and `quarkus.modulith.base-package` is not set, the module is unknown, or the analysis fails.
+
+Limits:
+
+* An association from a mapped entity to an entity of a module that is not started fails the start of Hibernate ORM. Start that module (`extraIncludes`, a wider bootstrap mode), or keep the restriction off for this test. Modules that only share identifiers are not affected.
+* Entities in the application's base package itself, outside of every module, are left out, because that package contains all modules. Entities of libraries are left out too, unless an extension assigns them to the persistence unit itself, as the Quarkus Modulith JPA event publication store does. Add other packages with `additionalEntityPackages()`.
+* A started module also brings the entities of the modules nested in it, started or not, because packages include their sub-packages.
+* The profile cannot see the packages or named persistence units configured in `application.yaml`, a `.env` file, `config/application.properties`, `quarkus.config.locations` or a custom configuration source. The build can: it fails the module test and names the setting the packages of the profile would replace, instead of replacing it. Turn the restriction off for that test, or set `quarkus.hibernate-orm.packages` in `additionalConfigOverrides()`.
+* Persistence units assigned with `@PersistenceUnit` on packages or with `persistence.xml` are not detected. Keep the restriction off with them.
+* SQL load scripts (`import.sql`, `quarkus.hibernate-orm.sql-load-script`) still run completely, so statements for the tables of entities that are no longer mapped fail. Use a script per profile, or `no-file`.
+* Quarkus logs the entities outside the packages as model classes without persistence unit. That is expected.
+
+The restriction only exists in the test application of the profile. `quarkus.modulith.test.*` is ignored outside tests, so the packaged application, `@QuarkusIntegrationTest` and native executables always contain the entities of all modules.
 
 === Module slices
 
@@ -222,6 +286,19 @@ The terminal operations `toArrive…` run the scenario. They give access to the 
 ….toArriveAndVerify(event -> …)
 ----
 
+To assert that an event does _not_ arrive, conclude the definition with `….notToArrive()` instead. `….notToArriveAndVerify(result -> …)` also passes the result of the stimulus to the callback:
+
+[source,java]
+----
+scenario.publish(new MyApplicationEvent(…))
+        .andWaitAtMost(Duration.ofMillis(500))
+        .andWaitForEventOfType(SomeOtherEvent.class)
+        .matching(event -> …)
+        .notToArrive();
+----
+
+The absence of an event can only be established by waiting, so a successful `notToArrive()` always takes the full wait time (ten seconds unless set with `andWaitAtMost(…)` or a customizer). It fails as soon as a matching event arrives. Clean-up callbacks run in both cases.
+
 A complete scenario:
 
 [source,java]
@@ -259,7 +336,7 @@ Further operations:
 * `matchingMapped(extractor, predicate)` and `matchingMappedValue(extractor, value)` constrain the expected event by one of its values.
 * `toArriveAndAssert(…)` runs AssertJ assertions (`PublishedEventAssert`) on the matching events.
 * `andVerifyEvents(…)` verifies all events published during the test after a state change.
-* `andExpect(type)` after a state change expects an event that was published already, without waiting again.
+* `andExpect(type)` after a state change expects an event that was published already, without waiting again. `notToArrive()` then asserts, also without waiting, that no matching event was published.
 
 `toArrive()` returns the first matching event, which Spring Modulith's version does not.
 
@@ -339,7 +416,7 @@ void someTestMethod(AssertablePublishedEvents events) {
 }
 ----
 
-The events of a test are those fired through CDI (`Event#fire` and `Event#fireAsync`) whose type is in the application's base package. A test-only bean registered in test mode records them, so the production event path is unchanged. `PublishedEvents.current()` returns everything recorded since the start (bounded to 10,000 events) and `PublishedEvents.clearCurrent()` forgets it.
+The events of a test are those fired through CDI (`Event#fire` and `Event#fireAsync`) whose type is in the application's base package, plus the passage of time events of xref:moments.adoc[Quarkus Modulith Moments] (`DayHasPassed` and the others in `io.quarkiverse.modulith.moments`), so a `Scenario` can wait for them after shifting the `TimeMachine`. To record the events of other libraries, name their packages (each with its sub-packages) in the runtime property `quarkus.modulith.test.published-events-packages`, for example `%test.quarkus.modulith.test.published-events-packages=com.acme.library.events`. Events fired before the application has started are only recorded when they are in the base package or in the Moments package. A test-only bean registered in test mode records them, so the production event path is unchanged. `PublishedEvents.current()` returns everything recorded since the start (bounded to 10,000 events) and `PublishedEvents.clearCurrent()` forgets it.
 
 By default a test sees every event published while it runs, also by other threads. When tests run in parallel, set `quarkus.modulith.test.thread-bound-published-events=true` (a runtime property, for example in a test profile): a test then only sees the events published by its own thread and the threads that thread starts.
 
@@ -353,6 +430,8 @@ By default a test sees every event published while it runs, also by other thread
 Add `io.quarkiverse.modulith:quarkus-modulith-junit-changes` in `test` scope. Its JUnit extension `io.quarkiverse.modulith.junit.ModulithExecutionCondition` skips test classes whose application module neither changed nor depends, directly or transitively, on a changed module. Tests in the root module, outside of any module, and tests whose own source changed always run. The extension is registered through `META-INF/services`. Activate it by enabling JUnit's extension auto detection in the project's `src/test/resources/junit-platform.properties` (`junit.jupiter.extensions.autodetection.enabled=true`), or register it with `@ExtendWith(ModulithExecutionCondition.class)`. Unlike Spring Modulith's artifact, this one does not ship a `junit-platform.properties`, so it never changes the test runs of a project that only has it on the class path. It works without starting Quarkus. The base package comes from `quarkus.modulith.base-package` or from the closest package with one `@Modulith` or `@Modulithic` type (Spring Modulith's or the deprecated Quarkus Modulith one).
 
 The optimization backs off and runs everything when the tests are started from IntelliJ IDEA or Eclipse, when a class path resource (`src/main/resources`, `src/test/resources`) changed, when a build file at the module root changed (`pom.xml`, `gradle.properties`, `*.gradle`, `*.gradle.kts`, `gradle/libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties`), when nothing changed, or outside of a Git repository. Decisions are per test class, never per method.
+
+NOTE: Change-aware execution is rooted at the current working directory, which for Maven and Gradle is the directory of the module whose tests run. Only the changes below it count, so build-file changes in sibling modules or in dedicated build-logic directories (such as `buildSrc/` or `build-logic/`) do not trigger a full test run of the surrounding module. They are picked up when those modules' own tests run.
 
 [cols="1,3"]
 |===

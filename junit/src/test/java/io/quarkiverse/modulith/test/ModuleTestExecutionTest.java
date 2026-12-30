@@ -19,8 +19,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import io.quarkiverse.modulith.core.ApplicationModule;
+import io.quarkiverse.modulith.core.ApplicationModuleIdentifier;
 import io.quarkiverse.modulith.core.ApplicationModules;
+import io.quarkiverse.modulith.core.DependencyDepth;
+import io.quarkiverse.modulith.core.JavaPackage;
+import io.quarkiverse.modulith.core.JavaPackages;
+import io.quarkiverse.modulith.core.Violations;
 import io.quarkiverse.modulith.test.execution.ExecutionApplication;
+import io.quarkiverse.modulith.test.notallowed.NotAllowedApplication;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
 
@@ -129,6 +135,97 @@ class ModuleTestExecutionTest {
 
         // assert
         assertThat(included).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "order, true", "billing, true", "shared, true", "inventory, false" })
+    void knowsTheStartedModulesByIdentifier(String module, boolean expected) {
+        // arrange
+        ModuleTestExecution execution = fullExecution();
+
+        // act
+        boolean included = execution.isIncludedInExecution(ApplicationModuleIdentifier.of(module));
+
+        // assert
+        assertThat(included).isEqualTo(expected);
+    }
+
+    @Test
+    void rejectsAMissingModuleIdentifier() {
+        // arrange
+        ModuleTestExecution execution = fullExecution();
+
+        // act
+        Throwable failure = catchThrowable(() -> execution.isIncludedInExecution((ApplicationModuleIdentifier) null));
+
+        // assert
+        assertThat(failure).isInstanceOf(NullPointerException.class)
+                .hasMessage("ApplicationModuleIdentifier must not be null!");
+    }
+
+    @Test
+    void listsTheBootstrapPackagesOfTheStartedModulesSorted() {
+        // arrange
+        ModuleTestExecution execution = fullExecution();
+
+        // act
+        JavaPackages packages = execution.getBootstrapPackages();
+
+        // assert
+        assertThat(packages).extracting(JavaPackage::getName).containsExactly(
+                "io.quarkiverse.modulith.test.execution.billing", "io.quarkiverse.modulith.test.execution.catalog",
+                "io.quarkiverse.modulith.test.execution.order", "io.quarkiverse.modulith.test.execution.shared");
+        assertThat(packages.couldContain("io.quarkiverse.modulith.test.execution.order.internal.Store")).isTrue();
+        assertThat(packages.couldContain("io.quarkiverse.modulith.test.execution.inventory.Stock")).isFalse();
+    }
+
+    @Test
+    void verifiesTheDependenciesOfTheModuleUnderTest() {
+        // arrange
+        ModuleTestExecution execution = fullExecution();
+
+        // act & assert
+        assertThatNoException().isThrownBy(execution::verifyModule);
+    }
+
+    @Test
+    void verifyModuleReportsTheViolationsOfTheModuleUnderTest() {
+        // arrange
+        ApplicationModules broken = TestApplicationModules.of(NotAllowedApplication.class);
+        ModuleTestExecution execution = ModuleTestExecution
+                .of(resource("module=invoicing\nbootstrap-mode=STANDALONE\n"), broken).orElseThrow();
+
+        // act
+        Throwable failure = catchThrowable(execution::verifyModule);
+
+        // assert
+        assertThat(failure).isInstanceOf(Violations.class).hasMessageContaining("Entries");
+    }
+
+    @Test
+    void verifyModuleLeavesOutTheViolationsOfOtherModules() {
+        // arrange
+        ApplicationModules broken = TestApplicationModules.of(NotAllowedApplication.class);
+        ModuleTestExecution execution = ModuleTestExecution
+                .of(resource("module=ledger\nbootstrap-mode=STANDALONE\n"), broken).orElseThrow();
+
+        // act
+        Throwable failure = catchThrowable(execution::verifyModule);
+        Throwable applicationFailure = catchThrowable(execution::verify);
+
+        // assert
+        assertThat(failure).isNull();
+        assertThat(applicationFailure).isInstanceOf(Violations.class).hasMessageContaining("invoicing");
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "STANDALONE, NONE", "DIRECT_DEPENDENCIES, IMMEDIATE", "ALL_DEPENDENCIES, ALL" })
+    void bootstrapModesHaveTheDependencyDepthOfSpringModulith(BootstrapMode mode, DependencyDepth depth) {
+        // act
+        DependencyDepth result = mode.getDepth();
+
+        // assert
+        assertThat(result).isEqualTo(depth);
     }
 
     @Test

@@ -9,11 +9,15 @@ import java.time.Month;
 import java.time.MonthDay;
 import java.time.Year;
 import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalField;
 import java.time.temporal.WeekFields;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import jakarta.enterprise.event.Event;
 
@@ -101,31 +105,86 @@ public class Moments implements Now {
      * every midnight.
      */
     void everyMidnight() {
-        publishDay(now().toLocalDate().minusDays(1));
+        publishDay(today().minusDays(1));
     }
 
     /**
-     * Moves the time forward (or backward, for a negative duration) and publishes the events of every boundary of the
-     * configured granularity the time passes on its way forward. Shifting backwards publishes nothing.
+     * Returns the methods a scheduler has to call to publish the events of the configured {@link Granularity}, bound to
+     * this instance: one {@link Task} per unit the granularity includes, the finest first. The built-in jobs of the
+     * extension run exactly these. An application that turns them off
+     * ({@code quarkus.modulith.moments.jobs.enabled=false}) can hand the tasks to a scheduler of its own.
+     *
+     * @return never {@literal null}, unmodifiable
+     */
+    public Collection<Task> getTasksToBeScheduled() {
+        return Task.of(properties.getGranularity(), this);
+    }
+
+    /**
+     * Moves the time forward (or backward, for a negative duration). On the way forward the time stops at every tick of
+     * the scheduled jobs, one per elapsed unit of the configured granularity: {@link #now()} is the time of the tick
+     * while its events are published, as if the job had just run, and the time before the call plus the duration once
+     * the method returns. Shifting backwards moves the time at once and publishes nothing.
+     * <p>
+     * Only observers notified synchronously see the time of the tick. A module listener that runs asynchronously sees
+     * the time at which it happens to run.
      *
      * @param duration must not be {@literal null}
      * @return this instance
      */
     synchronized Moments shiftBy(Duration duration) {
         Objects.requireNonNull(duration, "Duration must not be null!");
-        Instant start = instant();
-        shift = shift.plus(duration);
         if (duration.isNegative()) {
+            shift = shift.plus(duration);
             return this;
         }
-        ChronoUnit unit = properties.getGranularity().getUnit();
-        LocalDateTime last = toLocal(start.plus(duration)).truncatedTo(unit);
-        LocalDateTime boundary = toLocal(start).truncatedTo(unit).plus(1, unit);
-        while (!boundary.isAfter(last)) {
-            publishPassed(boundary);
-            boundary = boundary.plus(1, unit);
+        ZoneId zone = properties.getZoneId();
+        ChronoUnit step = publishes(Granularity.HOURS) ? properties.getGranularity().getUnit() : ChronoUnit.HOURS;
+        ZonedDateTime current = instant().atZone(zone);
+        Instant end = current.toInstant().plus(duration);
+        ZonedDateTime tick = first(current, step);
+        while (!tick.toInstant().isAfter(end)) {
+            // Add instead of set, so that a shift an observer applied meanwhile is kept
+            shift = shift.plus(Duration.between(current, tick));
+            publishPassed(current.toLocalDate(), tick.toLocalDateTime());
+            current = tick;
+            tick = next(tick, step);
         }
+        shift = shift.plus(Duration.between(current.toInstant(), end));
         return this;
+    }
+
+    /**
+     * The first tick after the given time, the earlier of two candidates. One step after the start of the current
+     * step on the timeline finds the tick of the second pass through an overlap (02:00 CET after 02:30 CEST). The
+     * next boundary of the local time finds the tick shortly after a gap that is no multiple of the step (03:00 after
+     * 02:40 on Lord Howe Island, where 02:00 becomes 02:30), which the start of the current step falls into. In an
+     * overlap that is no multiple of the step (the Chatham Islands repeat 02:45 to 03:45) the start of the current
+     * step can belong to the first pass, which puts the timeline candidate in the past: it is dropped then.
+     */
+    private static ZonedDateTime first(ZonedDateTime current, ChronoUnit step) {
+        ZonedDateTime onTimeline = next(current.truncatedTo(step), step);
+        LocalDateTime boundary = current.toLocalDateTime().truncatedTo(step).plus(1, step);
+        ZonedDateTime local = aligned(ZonedDateTime.ofLocal(boundary, current.getZone(), current.getOffset()), step);
+        return local.isBefore(onTimeline) || !onTimeline.isAfter(current) ? local : onTimeline;
+    }
+
+    /**
+     * The tick after the given one: one unit of elapsed time later, which is the next start of a unit on the wall clock
+     * except when the offset of the zone changed by a fraction of the unit in between ({@code Australia/Lord_Howe}
+     * moves by 30 minutes). The tick then waits for the next start of a unit.
+     */
+    private static ZonedDateTime next(ZonedDateTime tick, ChronoUnit step) {
+        return aligned(tick.plus(1, step), step);
+    }
+
+    /**
+     * After a change of the offset that is no multiple of the step, a time may be off the boundaries of the step: the
+     * tick is the next boundary then.
+     */
+    private static ZonedDateTime aligned(ZonedDateTime time, ChronoUnit step) {
+        LocalDateTime local = time.toLocalDateTime();
+        return isStartOf(local, step) ? time : local.truncatedTo(step).plus(1, step).atZone(time.getZone());
     }
 
     /**
@@ -169,18 +228,22 @@ public class Moments implements Now {
         return boundary.truncatedTo(unit).equals(boundary);
     }
 
-    private void publishPassed(LocalDateTime boundary) {
+    /**
+     * Publishes what the jobs publish at the given tick. The day is over when the date changed since the tick before,
+     * which also holds where midnight does not exist because the clocks move forward at that time.
+     */
+    private void publishPassed(LocalDate previous, LocalDateTime tick) {
         if (publishes(Granularity.SECONDS)) {
-            publishSecond(boundary.minusSeconds(1));
+            publishSecond(tick.minusSeconds(1));
         }
-        if (publishes(Granularity.MINUTES) && isStartOf(boundary, ChronoUnit.MINUTES)) {
-            publishMinute(boundary.minusMinutes(1));
+        if (publishes(Granularity.MINUTES) && isStartOf(tick, ChronoUnit.MINUTES)) {
+            publishMinute(tick.minusMinutes(1));
         }
-        if (publishes(Granularity.HOURS) && isStartOf(boundary, ChronoUnit.HOURS)) {
-            publishHour(boundary.minusHours(1));
+        if (publishes(Granularity.HOURS) && isStartOf(tick, ChronoUnit.HOURS)) {
+            publishHour(tick.minusHours(1));
         }
-        if (isStartOf(boundary, ChronoUnit.DAYS)) {
-            publishDay(boundary.toLocalDate().minusDays(1));
+        if (tick.toLocalDate().isAfter(previous)) {
+            publishDay(tick.toLocalDate().minusDays(1));
         }
     }
 
@@ -240,5 +303,68 @@ public class Moments implements Now {
     private static Year fiscalYear(ShiftedQuarter quarter, LocalDate date) {
         Year year = Year.from(date);
         return quarter.getStartDate(year).isAfter(date) ? year.minusYears(1) : year;
+    }
+
+    /**
+     * A method of {@link Moments} to be called on a schedule, with the cron expression of that schedule. See
+     * {@link Moments#getTasksToBeScheduled()}.
+     */
+    public static final class Task {
+
+        private final Granularity granularity;
+        private final Runnable task;
+
+        private Task(Granularity granularity, Runnable task) {
+            this.granularity = granularity;
+            this.task = task;
+        }
+
+        /**
+         * Returns the tasks to be scheduled for the given {@link Granularity} and {@link Moments} instance, the finest
+         * first.
+         */
+        static Collection<Task> of(Granularity granularity, Moments moments) {
+            return Stream.of(
+                    new Task(Granularity.SECONDS, moments::everySecond),
+                    new Task(Granularity.MINUTES, moments::everyMinute),
+                    new Task(Granularity.HOURS, moments::everyHour),
+                    new Task(Granularity.DAYS, moments::everyMidnight))
+                    .filter(it -> granularity.includes(it.granularity))
+                    .toList();
+        }
+
+        /**
+         * Returns the task to run. It publishes the events of the period that has just ended, so it has to run right
+         * after the period ends.
+         *
+         * @return never {@literal null}
+         */
+        public Runnable getTask() {
+            return task;
+        }
+
+        /**
+         * Returns the cron expression to run the task at, in Quartz syntax with a seconds field, the default
+         * {@code quarkus.scheduler.cron-type}: {@code * * * * * ?} (every second), {@code 0 * * * * ?} (every minute),
+         * {@code 0 0 * * * ?} (every hour) or {@code 0 0 0 * * ?} (every midnight). Evaluate it in the zone of
+         * {@link MomentsProperties#getZoneId()}, so that the daily task runs at midnight of that zone. Spring Modulith
+         * returns the same schedules in Spring's syntax.
+         *
+         * @return never {@literal null}
+         */
+        public String getExpression() {
+            return granularity.getCron();
+        }
+
+        /**
+         * Returns whether the task publishes the events of the given {@link Granularity}.
+         */
+        boolean hasGranularity(Granularity granularity) {
+            return this.granularity == granularity;
+        }
+
+        Granularity getGranularity() {
+            return granularity;
+        }
     }
 }

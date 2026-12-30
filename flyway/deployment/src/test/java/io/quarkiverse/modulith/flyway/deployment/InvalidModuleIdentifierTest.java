@@ -22,7 +22,8 @@ public class InvalidModuleIdentifierTest {
             .assertException(thrown -> assertThat(thrown).isInstanceOf(IllegalStateException.class)
                     .hasMessage("Modules [monthly-reports] cannot get their own Flyway history table: a module identifier "
                             + "used with quarkus.modulith.flyway.enabled must start with a letter and have at most 40 "
-                            + "letters, digits or underscores. Change it with @ApplicationModule(id = ...)."));
+                            + "letters, digits or underscores, with dots between the segments of a nested module. Change "
+                            + "it with @ApplicationModule(id = ...)."));
 
     @Test
     void failsTheBuild() {

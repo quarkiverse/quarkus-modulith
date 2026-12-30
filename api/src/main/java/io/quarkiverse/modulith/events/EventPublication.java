@@ -51,6 +51,10 @@ public interface EventPublication extends Comparable<EventPublication> {
         return getEvent();
     }
 
+    /**
+     * @return whether the publication has a completion date. An abandoned publication that the store keeps has one
+     *         too, the instant it was abandoned, so check {@link #getStatus()} to tell the two apart
+     */
     default boolean isCompleted() {
         return getCompletionDate().isPresent();
     }
@@ -71,6 +75,21 @@ public interface EventPublication extends Comparable<EventPublication> {
         PROCESSING,
         COMPLETED,
         FAILED,
-        RESUBMITTED
+        RESUBMITTED,
+
+        /**
+         * The registry gave up on the publication: an {@link AbandonPolicy} or
+         * {@code quarkus.modulith.events.resubmission.abandon-after-attempts} decided that it is never submitted
+         * again. Unlike {@link #COMPLETED}, its listener did not succeed.
+         */
+        ABANDONED;
+
+        /**
+         * @return whether a publication with this status never changes its status again: {@link #COMPLETED} or
+         *         {@link #ABANDONED}
+         */
+        public boolean isTerminal() {
+            return this == COMPLETED || this == ABANDONED;
+        }
     }
 }

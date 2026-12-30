@@ -31,9 +31,10 @@ public class Telemetry {
     @GET
     public List<Map<String, Object>> list() {
         return SPANS.getFinishedSpanItems().stream()
-                .map(it -> Map.<String, Object> of("name", it.getName(), "attributes", it.getAttributes().asMap()
-                        .entrySet().stream().collect(Collectors.toMap(e -> e.getKey().getKey(),
-                                e -> String.valueOf(e.getValue())))))
+                .map(it -> Map.<String, Object> of("name", it.getName(), "kind", it.getKind().name(), "traceId",
+                        it.getTraceId(), "attributes", it.getAttributes().asMap()
+                                .entrySet().stream().collect(Collectors.toMap(e -> e.getKey().getKey(),
+                                        e -> String.valueOf(e.getValue())))))
                 .toList();
     }
 

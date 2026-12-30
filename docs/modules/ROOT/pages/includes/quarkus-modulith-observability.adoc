@@ -70,6 +70,27 @@ endif::add-copy-button-to-env-var[]
 |boolean
 |`+++true+++`
 
+a| [[quarkus-modulith-observability_quarkus-modulith-observability-metrics-invocations-include-active-long-task-timer]] [.property-path]##link:#quarkus-modulith-observability_quarkus-modulith-observability-metrics-invocations-include-active-long-task-timer[`+++quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.modulith.observability.metrics.invocations.include-active-long-task-timer+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether to count and time the module invocations that are running with a long task timer named after the invocation timer plus `.active`, so `module.invocations.active` by default, the counterpart of Spring Boot's `management.metrics.observations.include-active-long-task-timer`. Off by default as there.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MODULITH_OBSERVABILITY_METRICS_INVOCATIONS_INCLUDE_ACTIVE_LONG_TASK_TIMER+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MODULITH_OBSERVABILITY_METRICS_INVOCATIONS_INCLUDE_ACTIVE_LONG_TASK_TIMER+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++false+++`
+
 a| [[quarkus-modulith-observability_quarkus-modulith-observability-metrics-publications-enabled]] [.property-path]##link:#quarkus-modulith-observability_quarkus-modulith-observability-metrics-publications-enabled[`+++quarkus.modulith.observability.metrics.publications.enabled+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.modulith.observability.metrics.publications.enabled+++[]

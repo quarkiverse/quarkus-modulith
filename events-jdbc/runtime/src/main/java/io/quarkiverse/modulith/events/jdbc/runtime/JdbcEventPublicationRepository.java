@@ -5,7 +5,6 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -15,9 +14,11 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import io.quarkiverse.modulith.events.EventPublication.Status;
+import io.quarkiverse.modulith.events.config.EventsConfig.CompletionMode;
 import io.quarkiverse.modulith.events.core.FailedCriteria;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.PublicationTargetIdentifier;
+import io.quarkiverse.modulith.events.core.StoredStatus;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
 
 /**
@@ -25,7 +26,8 @@ import io.quarkiverse.modulith.events.core.TargetEventPublication;
  * status, completion attempts and last resubmission date). Each call joins the caller's transaction or runs in its
  * own. A row without status, kept from a version 1 table or written by Spring Modulith 1.x, has the status
  * {@code COMPLETED} when it has a completion date and {@code FAILED} otherwise, in what it reads as and in every
- * filter on the status.
+ * filter on the status. An abandoned row has the status {@code ABANDONED} and a completion date, like the rows Spring
+ * Modulith 2.2 writes, and is neither incomplete nor completed.
  */
 @Singleton
 @Transactional
@@ -44,14 +46,21 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
     static final String EFFECTIVE_STATUS = "COALESCE(STATUS, CASE WHEN COMPLETION_DATE IS NULL THEN 'FAILED' "
             + "ELSE 'COMPLETED' END)";
 
+    /**
+     * A completed row: a completion date and the status {@code COMPLETED} or none, as in Spring Modulith 2.2. An
+     * abandoned row has a completion date too and is not completed.
+     */
+    static final String COMPLETED = "COMPLETION_DATE IS NOT NULL AND (STATUS IS NULL OR STATUS = 'COMPLETED')";
+
     private static final String COMPLETE = "UPDATE %s SET STATUS = 'COMPLETED', COMPLETION_DATE = ? "
             + "WHERE ID = ? AND COMPLETION_DATE IS NULL";
 
-    private static final String ARCHIVE = "INSERT INTO %1$s (ID, LISTENER_ID, EVENT_TYPE, SERIALIZED_EVENT, "
-            + "PUBLICATION_DATE, STATUS, COMPLETION_DATE, COMPLETION_ATTEMPTS, LAST_RESUBMISSION_DATE) "
-            + "SELECT P.ID, P.LISTENER_ID, P.EVENT_TYPE, P.SERIALIZED_EVENT, P.PUBLICATION_DATE, 'COMPLETED', ?, "
-            + "P.COMPLETION_ATTEMPTS, P.LAST_RESUBMISSION_DATE FROM %2$s P "
-            + "WHERE P.ID = ? AND NOT EXISTS (SELECT 1 FROM %1$s A WHERE A.ID = P.ID)";
+    private static final String ABANDON = "UPDATE %s SET STATUS = 'ABANDONED', COMPLETION_DATE = ? "
+            + "WHERE ID = ? AND COMPLETION_DATE IS NULL";
+
+    private static final String EXPECTED_STATUS = " AND " + EFFECTIVE_STATUS + " = ?";
+
+    private static final String ARCHIVE = archive(Status.COMPLETED);
 
     private final String sqlInsert;
     private final String sqlMarkProcessing;
@@ -60,10 +69,15 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
     private final String sqlFindFailed;
     private final String sqlClaim;
     private final String sqlMarkStale;
+    private final String sqlAbandon;
+    private final String sqlArchiveAbandoned;
+    private final String sqlDeleteIncompleteById;
+    private final String sqlDeleteAbandonedBefore;
+    private final StoredStatus statuses = new StoredStatus();
 
     @Inject
     public JdbcEventPublicationRepository(JdbcStore store) {
-        super(store, COLUMNS, COMPLETE, ARCHIVE);
+        super(store, COLUMNS, COMPLETED, COMPLETE, ARCHIVE);
         String table = settings.table();
         this.sqlInsert = "INSERT INTO " + table + " (ID, EVENT_TYPE, LISTENER_ID, PUBLICATION_DATE, SERIALIZED_EVENT, "
                 + "STATUS, COMPLETION_ATTEMPTS, LAST_RESUBMISSION_DATE, COMPLETION_DATE) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -77,6 +91,11 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
         this.sqlMarkStale = "UPDATE " + table + " SET STATUS = 'FAILED' WHERE STATUS = ? AND COMPLETION_DATE IS NULL "
                 + "AND COALESCE(LAST_RESUBMISSION_DATE, PUBLICATION_DATE) < ?";
         this.sqlFindFailed = select(table) + " WHERE COMPLETION_DATE IS NULL AND " + EFFECTIVE_STATUS + " = 'FAILED'";
+        this.sqlAbandon = ABANDON.formatted(table);
+        this.sqlArchiveAbandoned = archive(Status.ABANDONED).formatted(settings.archiveTable(), table);
+        this.sqlDeleteIncompleteById = "DELETE FROM " + table + " WHERE ID = ? AND COMPLETION_DATE IS NULL";
+        this.sqlDeleteAbandonedBefore = "DELETE FROM " + settings.completedTable()
+                + " WHERE COMPLETION_DATE < ? AND STATUS = 'ABANDONED'";
     }
 
     @Override
@@ -101,6 +120,49 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
     @Override
     public boolean markResubmitted(UUID identifier, Instant resubmissionDate) {
         return operations.update(sqlMarkResubmitted, resubmissionDate, id(identifier)) == 1;
+    }
+
+    /**
+     * One conditional statement decides, so a publication another instance claimed, is delivering or completed in the
+     * meantime is left alone. In archive mode that statement is the update, which also locks the row: the copy to the
+     * archive and the removal follow in the same transaction.
+     */
+    @Override
+    public boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        CompletionMode completion = settings.completion();
+        List<Object> arguments = new ArrayList<>();
+        if (completion != CompletionMode.DELETE) {
+            arguments.add(abandonmentDate);
+        }
+        arguments.add(id(identifier));
+        expectedStatus.map(Status::name).ifPresent(arguments::add);
+        String guard = expectedStatus.isPresent() ? EXPECTED_STATUS : "";
+        if (completion == CompletionMode.DELETE) {
+            return operations.update(sqlDeleteIncompleteById + guard, arguments.toArray()) == 1;
+        }
+        if (operations.update(sqlAbandon + guard, arguments.toArray()) != 1) {
+            return false;
+        }
+        if (completion == CompletionMode.ARCHIVE) {
+            operations.update(sqlArchiveAbandoned, abandonmentDate, id(identifier));
+            operations.update(sqlDeleteById, id(identifier));
+        }
+        return true;
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications() {
+        return findByStatus(Status.ABANDONED);
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        return page(settings.completedTable(), "STATUS = 'ABANDONED'", List.of(), criteria);
+    }
+
+    @Override
+    public int deleteAbandonedPublicationsBefore(Instant instant) {
+        return operations.update(sqlDeleteAbandonedBefore, instant);
     }
 
     /**
@@ -156,11 +218,7 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
 
     @Override
     Status status(ResultSet resultSet, Optional<Instant> completionDate) throws SQLException {
-        String status = resultSet.getString("STATUS");
-        if (Objects.nonNull(status)) {
-            return Status.valueOf(status);
-        }
-        return completionDate.isPresent() ? Status.COMPLETED : Status.FAILED;
+        return statuses.read(resultSet.getString("STATUS"), completionDate);
     }
 
     @Override
@@ -185,7 +243,23 @@ public class JdbcEventPublicationRepository extends AbstractJdbcEventPublication
         return EFFECTIVE_STATUS + " IN (" + placeholders(statuses.size()) + ")";
     }
 
+    /**
+     * @return the table publications with the status are in: completed and abandoned ones are in the archive in
+     *         archive mode
+     */
     private String tableOf(Status status) {
-        return status == Status.COMPLETED ? settings.completedTable() : settings.table();
+        return status.isTerminal() ? settings.completedTable() : settings.table();
+    }
+
+    /**
+     * @return the insert that copies a publication to the archive with the given status, with the completion date
+     *         and the identifier as arguments and {@code %1$s} for the archive table and {@code %2$s} for the table
+     */
+    private static String archive(Status status) {
+        return "INSERT INTO %1$s (ID, LISTENER_ID, EVENT_TYPE, SERIALIZED_EVENT, "
+                + "PUBLICATION_DATE, STATUS, COMPLETION_DATE, COMPLETION_ATTEMPTS, LAST_RESUBMISSION_DATE) "
+                + "SELECT P.ID, P.LISTENER_ID, P.EVENT_TYPE, P.SERIALIZED_EVENT, P.PUBLICATION_DATE, '" + status.name()
+                + "', ?, P.COMPLETION_ATTEMPTS, P.LAST_RESUBMISSION_DATE FROM %2$s P "
+                + "WHERE P.ID = ? AND NOT EXISTS (SELECT 1 FROM %1$s A WHERE A.ID = P.ID)";
     }
 }

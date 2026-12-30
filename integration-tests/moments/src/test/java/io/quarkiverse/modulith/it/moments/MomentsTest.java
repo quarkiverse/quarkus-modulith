@@ -9,6 +9,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import java.time.Duration;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -85,5 +86,28 @@ public class MomentsTest {
                 () -> given().get("/billing/moments").then().statusCode(200).body(equalTo(expected)));
         given().get("/time/now").then().body(equalTo(now));
         assertThat(shifted).isEqualTo(now);
+    }
+
+    @Test
+    void theClockIsAtMidnightWhileADayEventIsPublished() {
+        // arrange
+        given().body("2026-09-29T22:30:00Z").put("/time/clock").then().statusCode(200);
+
+        // act
+        given().body("PT26H").post("/time/shift").then().statusCode(200);
+
+        // assert
+        given().get("/time/observed").then().statusCode(200).body(equalTo(String.join("\n",
+                "DayHasPassed[2026-09-29] at 2026-09-30T00:00", "DayHasPassed[2026-09-30] at 2026-10-01T00:00")));
+        given().get("/time/now").then().body(equalTo("2026-10-01T00:30"));
+    }
+
+    @Test
+    void theTimeMachineRunsWithoutSchedulerJobs() {
+        // act
+        String jobs = given().get("/time/jobs").then().statusCode(200).extract().asString();
+
+        // assert
+        assertThat(jobs).isEqualTo("scheduler started: false, tasks: 0 0 * * * ?, 0 0 0 * * ?");
     }
 }

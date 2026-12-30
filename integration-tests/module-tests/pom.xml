@@ -10,7 +10,7 @@
     </parent>
     <artifactId>quarkus-modulith-integration-tests-module-tests</artifactId>
     <name>Quarkus Modulith - Integration Tests - Module tests</name>
-    <description>Module integration tests: @ApplicationModuleTest, bootstrap modes, Scenario, PublishedEvents and customizers</description>
+    <description>Module integration tests: @ApplicationModuleTest, bootstrap modes, entities of the started modules, Scenario, PublishedEvents and customizers</description>
 
     <dependencies>
         <dependency>
@@ -22,9 +22,25 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-narayana-jta</artifactId>
         </dependency>
+        <!-- Entities in several modules, which a module test can restrict to the started modules -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-hibernate-orm</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jdbc-h2</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-junit</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Library events outside the base package that PublishedEvents and Scenario record -->
+        <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-moments</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
@@ -47,6 +63,19 @@
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-deployment</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-moments-deployment</artifactId>
             <version>${project.version}</version>
             <type>pom</type>
             <scope>test</scope>

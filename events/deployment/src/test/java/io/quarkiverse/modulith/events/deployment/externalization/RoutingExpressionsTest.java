@@ -21,17 +21,20 @@ import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routin
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.AuditRecord;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Counter;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Customer;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Dispatched;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Grade;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Login;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Logout;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.NullTarget;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Nullable;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Ordered;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Parcel;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Reported;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.SimpleLabel;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Tagged;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Tags;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Untagged;
+import io.quarkiverse.modulith.events.deployment.externalization.fixtures.routing.audit.Weighed;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.support.RecordingTransport;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.support.Repositories;
 import io.quarkiverse.modulith.events.deployment.externalization.fixtures.support.SentMessage;
@@ -78,6 +81,11 @@ class RoutingExpressionsTest {
             case "tagged" -> new Tagged(new SimpleLabel("red"));
             case "counter" -> new Counter(5);
             case "record" -> new AuditRecord("a-1");
+            case "dispatched" -> new Dispatched(new Customer("c-1"), "emea");
+            case "dispatched-to-nobody" -> new Dispatched(null, "apac");
+            case "parcel" -> new Parcel("7", 3);
+            case "weighed" -> new Weighed(new Parcel("7", 3));
+            case "weighed-nothing" -> new Weighed(null);
             default -> new Reported("weekly");
         };
     }
@@ -93,6 +101,11 @@ class RoutingExpressionsTest {
             "tagged|red::tag-red",
             "counter|counters::5",
             "record|auditables::a-1",
+            "dispatched|dispatch-emea::c-1",
+            "dispatched-to-nobody|dispatch-apac",
+            "parcel|parcels::p-7/3",
+            "weighed|9-weights::3",
+            "weighed-nothing|9-weights",
             "reported|meta::weekly"
     })
     void resolvesCompiledExpressions(String name, String expected) {

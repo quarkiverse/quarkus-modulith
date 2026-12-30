@@ -17,4 +17,10 @@ public class Target {
 
     protected static class Protected {
     }
+
+    public static class Failure extends RuntimeException {
+    }
+
+    public static class Refusal extends RuntimeException {
+    }
 }

@@ -50,8 +50,8 @@ public final class ParsedRoutingTarget {
      * @return the routing target, taking the target and the key from the fallback where they were not declared
      */
     public RoutingTarget withFallback(RoutingTarget fallback) {
-        return RoutingTarget.forTarget(getTarget().orElse(fallback.getTarget()))
-                .withKey(getKey().orElse(fallback.getKey().orElse(null)));
+        RoutingTarget result = RoutingTarget.forTarget(getTarget().orElse(fallback.getTarget()));
+        return getKey().map(result::withKey).orElseGet(() -> result.withKeyOf(fallback));
     }
 
     @Override

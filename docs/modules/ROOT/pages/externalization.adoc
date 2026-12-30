@@ -7,7 +7,7 @@ Some module events are interesting to other systems. Quarkus Modulith publishes 
 To externalize events:
 
 . Add a transport extension (see <<transports>>), or declare a bean implementing `io.quarkiverse.modulith.events.externalization.EventExternalizationTransport`.
-. Annotate the event types with `@io.quarkiverse.modulith.events.Externalized` or jMolecules' `@org.jmolecules.event.annotation.Externalized`.
+. Annotate the event types with `@io.quarkiverse.modulith.events.Externalized`, jMolecules' `@org.jmolecules.event.annotation.Externalized`, or Spring Modulith's `@org.springframework.modulith.events.Externalized` (see <<spring-externalized>>).
 . Optionally declare the routing target in the annotation, `target` or `target::key`.
 
 [source,java]
@@ -36,6 +36,10 @@ public record CustomerCreated(String id, String lastname) {
 |`quarkus-modulith-events-messaging` with `quarkus-messaging-amqp`
 |The target is the address, the key the subject, headers become application properties. Not part of Spring Modulith.
 
+|Apache Pulsar
+|`quarkus-modulith-events-messaging` with `quarkus-messaging-pulsar`
+|The target is the topic and the key the message key. Headers become message properties, which are text (`byte[]` in Base64, other values as their string form, `null` values left out). The payload is JSON, written with the `STRING` schema. A producer writes to one topic, so a target needs a channel of its own, see <<pulsar>>. Not part of Spring Modulith.
+
 |Any Quarkus Messaging connector
 |`quarkus-modulith-events-messaging`
 |The target names the outgoing channel. Every message carries `io.quarkiverse.modulith.events.messaging.RoutingMetadata` with the target and the headers, including `quarkusModulith_routingTarget` and Spring's `springModulith_routingTarget`.
@@ -49,19 +53,52 @@ public record CustomerCreated(String id, String lastname) {
 |An outbox in `outbox` mode: each event becomes one JobRunr job per `JobRunrExternalizationTransport` bean, enqueued in the business transaction. The built-in job transport sends through the broker transport above.
 |===
 
-`EventExternalized#getBrokerResult()` is Kafka's `RecordMetadata`, the RabbitMQ delivery tag, the JMS message ID, and `null` for AMQP 1.0.
+`EventExternalized#getBrokerResult()` is Kafka's `RecordMetadata`, the RabbitMQ delivery tag, Pulsar's `MessageId`, the JMS message ID, and `null` for AMQP 1.0.
+
+[[multiple-transports]]
+=== Several transports
+
+An application with one transport sends every event through it. With several, for example `quarkus-modulith-events-messaging` and `quarkus-modulith-events-jms` together, or two transport beans of its own, every event goes to all of them, like in Spring Modulith, where each broker module externalizes on its own. The build logs the transports it found at `DEBUG`.
+
+* The transport beans of the application replace those of the transport extensions. To keep only one of several, mark it `@Alternative @Priority(1)`: CDI's rules decide first, and only the beans it could not choose between are all used. A transport bean with a qualifier of its own (other than `@Named`, which leaves a bean `@Default`) is not used for externalization.
+* The event is handed to the transports one after the other on the sending thread, and their acknowledgements are awaited together, so a transport that blocks in `externalize` delays the ones after it. `EventExternalized` is fired once per transport that acknowledged, each with its own broker result, in no particular order.
+* When several transports fail, the failure of the first one is reported and carries the others as suppressed exceptions.
+* There is one event publication per event, and it completes when all transports acknowledged. When one of them fails, the publication stays incomplete and its resubmission sends the event through *all* transports again, also those that had acknowledged it: delivery is at least once per transport, so consumers must tolerate duplicates, as they must with a single transport.
+* The transports see the same routing target, payload and headers.
+
+To give each broker its own retries, use `outbox` mode with `quarkus-modulith-events-jobrunr`, where each `JobRunrExternalizationTransport` bean gets its own job.
 
 === Quarkus Messaging
 
-Quarkus Messaging channels are declared at build time, so the extension generates one outgoing emitter per target it knows: the static targets of the `@Externalized` types (with the default routing) and the targets listed in `quarkus.modulith.events.messaging.channels`. Each channel is named like its target; connectors use the channel name as topic, exchange or address unless configured otherwise. Targets that are expressions, or that a custom configuration computes, go through `quarkus.modulith.events.messaging.default-channel`, where the target is set on the message: the topic for Kafka, the address for AMQP 1.0, the exchange for RabbitMQ on Quarkus 4 (on Quarkus 3 the RabbitMQ connector cannot override the exchange per message, the target travels in the headers instead). A target without channel fails the send with the property to set.
+Quarkus Messaging channels are declared at build time, so the extension generates one outgoing emitter per target it knows: the static targets of the `@Externalized` types (with the default routing) and the targets listed in `quarkus.modulith.events.messaging.channels`. Each channel is named like its target; connectors use the channel name as topic, exchange or address unless configured otherwise. Targets that are expressions, or that a custom configuration computes, go through `quarkus.modulith.events.messaging.default-channel`, where the target is set on the message: the topic for Kafka, the address for AMQP 1.0, the exchange for RabbitMQ on Quarkus 4 (on Quarkus 3 the RabbitMQ connector cannot override the exchange per message, the target travels in the headers instead). Pulsar cannot address a topic per message, see <<pulsar>>. A target without channel fails the send with the property to set.
 
 When only one connector is on the class path, Quarkus attaches the generated channels to it automatically. Otherwise configure them as usual, quoting names that contain dots: `mp.messaging.outgoing."order.OrderPlaced".connector=smallrye-kafka`.
 
 The payload is converted to JSON with the event publication serializer, unless `quarkus.modulith.events.messaging.enable-json=false`, which hands the mapped object to the connector's serializer. A payload that already is a `Message` is sent as is, with the routing metadata added. Headers whose value is `null` are left out of `RoutingMetadata`. The publication completes on the connector's acknowledgement, or fails after `quarkus.modulith.events.messaging.ack-timeout`.
 
-The Kafka and RabbitMQ defaults of the generated channels (`acks`, `enable.idempotence`, `value.serializer`, `publish-confirms`) are channel properties, so they win over connector-wide settings such as `mp.messaging.connector.smallrye-kafka.acks`: override them per channel. Change `acks` and `enable.idempotence` together, since an idempotent producer needs `acks=all`. When the build knows the connector of a channel (`mp.messaging.outgoing.<channel>.connector` in `application.properties`), only that connector's defaults are set. With RabbitMQ, turning publisher confirms off fails the startup in `outbox` mode and logs a warning in `module-listener` mode, where the publication would complete once the message is written to the socket.
+The Kafka, RabbitMQ and Pulsar defaults of the generated channels (`acks`, `enable.idempotence`, `value.serializer`, `publish-confirms`, `schema`) are channel properties, so they win over connector-wide settings such as `mp.messaging.connector.smallrye-kafka.acks`: override them per channel. Change `acks` and `enable.idempotence` together, since an idempotent producer needs `acks=all`. When the build knows the connector of a channel (`mp.messaging.outgoing.<channel>.connector` in `application.properties`), only that connector's defaults are set. With RabbitMQ, turning publisher confirms off fails the startup in `outbox` mode and logs a warning in `module-listener` mode, where the publication would complete once the message is written to the socket.
 
 Each channel buffers the messages its connector has not requested yet, up to `mp.messaging.emitter.default-buffer-size` (128). While the buffer is full, for instance while the broker is unavailable, sends fail right away and the publications stay incomplete until they are resubmitted; the channel takes messages again as soon as the connector requests more.
+
+[[pulsar]]
+==== Apache Pulsar
+
+Add `io.quarkus:quarkus-messaging-pulsar` next to `quarkus-modulith-events-messaging` and point the client at the broker; in dev and test mode Dev Services start one.
+
+[source,properties]
+----
+pulsar.client.serviceUrl=pulsar://localhost:6650
+# only with several connectors on the class path
+mp.messaging.outgoing.orders.connector=smallrye-pulsar
+# the topic defaults to the channel name, that is, the routing target
+mp.messaging.outgoing.orders.topic=persistent://acme/shop/orders
+----
+
+* The routing key is the message key, which Pulsar also uses to choose the partition and for `Key_Shared` subscriptions. Headers are sent as message properties. Pulsar properties are text: a `byte[]` value is written in Base64, any other value as its string form, and a header whose value is `null` is left out.
+* With `enable-json` the generated channels default to `schema=STRING`, so consumers read the JSON text; a `schema` attribute wins over a `Schema` bean, so set the attribute to use another schema. With `quarkus.modulith.events.messaging.enable-json=false` configure the schema of each channel yourself, with the `schema` attribute or a `Schema` bean with the `@Identifier` of the channel: the connector's fallback, `AUTO_PRODUCE_BYTES`, takes `byte[]` payloads only.
+* The connector acknowledges a message once the broker confirmed the send, whatever the producer settings, so the publication completes only then. A `non-persistent://` topic confirms without storing the message. A send the broker has not confirmed fails after the producer's `sendTimeoutMs` (30 seconds) or after `quarkus.modulith.events.messaging.ack-timeout`, whichever comes first, and the publication stays incomplete. A send that ran into the `ack-timeout` stays queued in the producer and may still reach the broker once it answers, so its resubmission can deliver the event twice. `getBrokerResult()` is the `MessageId`.
+* A Pulsar producer is bound to one topic, and the connector has no topic per message. Every static target gets a channel, and so a producer, of its own; list the targets a custom configuration routes to in `quarkus.modulith.events.messaging.channels`. A target computed by an expression still goes through the default channel, but is only sent when it names the topic that channel writes to (`orders` and `persistent://public/default/orders` are the same topic). Any other target fails the send with a message that names both topics, and the publication stays incomplete; nothing is written to the default channel's topic. Since the targets of expressions are only known when an event is sent, the build cannot report this.
+* The event time, ordering key and delayed delivery of a message are not set. To set them, map the event to a `Message` that carries its own `PulsarOutgoingMessageMetadata`, which is then sent as it is.
 
 === JMS
 
@@ -70,6 +107,8 @@ Each send uses its own `JMSContext` on a worker thread and completes when `send`
 === JobRunr
 
 In `outbox` mode the extension replaces the registry outbox. Jobs are enqueued on the application's datasource inside the JTA transaction, so a rolled-back business transaction enqueues nothing; JobRunr retries failed jobs with its own settings (`quarkus.jobrunr.jobs.*`). Enable `quarkus.jobrunr.background-job-server.enabled=true` on at least one node. Applications may add their own `io.quarkiverse.modulith.events.jobrunr.JobRunrExternalizationTransport` beans, each gets its own job, like in Spring Modulith. The built-in job waits for the broker's acknowledgement at most `quarkus.modulith.events.externalization.outbox.send-timeout` and then fails, so JobRunr retries it instead of a send that never completes holding a JobRunr worker.
+
+A job names the type of its event, and jobs are data read from the job storage. The job handler therefore only reads events of the types the build found can be externalized, and of their subtypes: the types that carry a supported annotation, or, when the application declares its own `EventExternalizationConfiguration`, the types it fires through `Event<X>`. A job that names any other type fails with a message naming it, before the type is initialized or the event read. An application with its own configuration that fires events through `Event<Object>` can externalize any type, so the build logs a warning and the check is off: inject `Event<X>` of the event types instead.
 
 == How it works
 
@@ -87,7 +126,7 @@ After the broker acknowledged a message, the CDI event `EventExternalized` is fi
 ----
 void onExternalized(@Observes EventExternalized<?, ?> externalized) {
     if (externalized.getEventType() == CustomerCreated.class) {
-        log.infof("Sent to %s: %s", externalized.getTarget(), externalized.getBrokerResult());
+        log.infof("Sent to %s: %s", externalized.getTarget().getTarget(), externalized.getBrokerResult());
     }
 }
 ----
@@ -105,27 +144,81 @@ The target and the key may be expressions evaluated against the event. The build
 |The event, converted with `toString()`
 
 |`{event.lastname}`
-|`#{#this.lastname}`
-|A property: `getLastname()`, `isLastname()` for a `boolean`, `lastname()` (records) or a public field
+|`#{#this.lastname}` or `#{lastname}`
+|A property: `getLastname()`, `isLastname()` for a `boolean`, `lastname()` (records) or a public field. Inside `#{...}` a name without `#this.` is a member of the event, as in SpEL
 
 |`{event.getLastname()}`
-|`#{#this.getLastname()}`
+|`#{#this.getLastname()}` or `#{getLastname()}`
 |A method without parameters
 
 |`{event.customer.lastname}`
-|`#{#this.customer.lastname}`
+|`#{#this.customer.lastname}` or `#{customer.lastname}`
 |A chain
+
+|`{event.customer?.lastname}`
+|`#{customer?.lastname}`
+|Safe navigation: no value when `customer` is `null`, instead of a failure
 
 |`{inject:keys.of(event)}`
 |`#{@keys.of(#this)}`
 |A method of the bean named `keys` (`@Named("keys")`), with the event or its properties as arguments
+
+|`{inject:keys.of(event.id, 'orders')}`
+|`#{@keys.of(id, 'orders')}`
+|Quoted text as an argument, in single or double quotes. A quote inside the text is written twice: `'it''s'`
+
+|`{event.region + '-' + event.id}`
+|`#{region + '-' + id}`
+|Concatenation with `+`. One of the first two values must be a `String`; a `null` value reads `null`, as in Java
 |===
 
-Values taken from the event become broker destinations and keys as they are. Do not route on untrusted input without validating it first: an unexpected value can create or target arbitrary topics or queues.
+Values taken from the event become broker destinations and keys as they are. Do not route on untrusted input without validating it first: an unexpected value can create or target arbitrary topics or queues. The resolved key is event data, so the extension does not log it: its log names the event type and the target. `RoutingTarget.toString()` and `EventExternalized.toString()` include the key, so log `getTarget().getTarget()` in your own code.
 
-An expression part starts with `{` or `#{`, and may continue with literal text and further expressions: `{event.region}-orders`. A part that starts with literal text is literal, like in Spring Modulith. A key that evaluates to `null` means no key, a target that evaluates to `null` or blank fails the send, and so does a `null` in the middle of a chain (`{event.customer.id}` with no customer), with the expression and the member in the message. Members must be public, or package-private in the package of the event type when the event is an application class (an event from a library jar is loaded by another class loader in dev and test mode, so only its public members are reachable), and beans called by expressions must have a scope. Other SpEL constructs, such as `T(...)` or operators, fail the build with the list of supported forms.
+An expression part starts with `{` or `#{`, and may continue with literal text and further expressions: `{event.region}-orders`. A part that starts with literal text is literal, like in Spring Modulith. A key that evaluates to `null` means no key, a target that evaluates to `null` or blank fails the send, and so does a `null` in the middle of a chain (`{event.customer.id}` with no customer) unless the member is read with `?.`, with the expression and the member in the message. Members must be public, or package-private in the package of the event type when the event is an application class (an event from a library jar is loaded by another class loader in dev and test mode, so only its public members are reachable), and beans called by expressions must have a scope.
 
-Expressions are only compiled when they are declared in an `@Externalized` annotation. A routing function of a custom configuration returns resolved targets.
+Everything else fails the build with the list of supported forms: type references (`T(...)`), constructors, operators other than `+` (arithmetic, comparison, ternary, Elvis `?:`), indexing, collection selection and projection, variables other than `#this` and `#root`, literals other than quoted text (numbers, `null`, `true`, `false`), properties of beans (`@keys.prefix`), and arguments for methods of the event. Quoted text cannot contain `::`, which separates the target from the key before the expressions are read.
+
+=== Where expressions are compiled
+
+Expressions are compiled when they are declared in a supported `@Externalized` annotation, or in an annotation of the application that `quarkus.modulith.events.externalization.routing-annotations` lists. The property takes the fully qualified names of the annotations a configuration bean routes by with `selectAndRoute`; the build then compiles every non-blank `String` attribute of those annotations, for each type that carries one, and fails for an expression it cannot compile, as for `@Externalized`:
+
+[source,java]
+----
+@Topic("#{tenant}-invoices::#{id}")
+public record Invoiced(String id, String tenant) {
+}
+
+@Produces
+@Singleton
+EventExternalizationConfiguration externalization() {
+    return EventExternalizationConfiguration.externalizing()
+            .selectAndRoute(Topic.class, Topic::value)
+            .build();
+}
+----
+
+[source,properties]
+----
+quarkus.modulith.events.externalization.routing-annotations=com.acme.Topic
+----
+
+An expression that a routing function builds at run time, such as `RoutingTarget.forTarget("orders").andKey("#{id}")` in a lambda, is unknown to the build and fails the send with a message that says so. Compute the value in Java instead: a routing function has the event at hand.
+
+=== Keys computed from the event
+
+A key that `routeKey` computes is used as it is, also when it starts with `{` or `#{`, for example a JSON document or an identifier in braces. In a routing function of your own, set such a key with `RoutingTarget.withLiteralKey`:
+
+[source,java]
+----
+.route(OrderPlaced.class, order -> RoutingTarget.forTarget("orders").withLiteralKey(order.reference()))
+----
+
+`RoutingTarget.withKey` and `andKey` keep their meaning: a key that starts with `{` or `#{` is an expression.
+
+[[spring-externalized]]
+=== Spring Modulith's annotation
+
+Event types that keep `@org.springframework.modulith.events.Externalized` are selected and routed like the ones with the Quarkus annotation, including the build-time compilation of their expressions. The annotation is read by name, so no class of the Spring Framework is needed at run time, and the build registers the annotation for reflection for native executables. Quarkus Modulith does not bring the annotation. To keep compiling against it, add `org.springframework.modulith:spring-modulith-events-api` with its dependencies excluded. When a type carries several of the annotations, the target of jMolecules' annotation is used first, as in Spring Modulith, then the one of the annotation nearest to the type.
 
 == Programmatic configuration
 
@@ -148,7 +241,7 @@ EventExternalizationConfiguration externalization() {
 <2> Selects the events: by predicate, `selectByPackage`, `selectByPackagesAndFilter`, `selectByType`, `selectByAnnotation`, or `selectAndRoute` to select and route by an annotation in one step. Selecting disables the base package filter of the default.
 <3> Maps the events of a type. Routing still uses the original event unless `routeMapped()` is called.
 <4> Adds headers, globally with `headers(Function)` or per payload type.
-<5> Sets the key. `route`, `routeAll`, `routeAllByType`, `routeOptional` and `routeOptionalByType` set whole targets.
+<5> Sets the key, which is used as it is. `route`, `routeAll`, `routeAllByType`, `routeOptional` and `routeOptionalByType` set whole targets.
 
 `EventExternalizationConfiguration.defaults(packages)`, `disabled()`, `byApplicationLocalName(packages)`, `byExternalizedAnnotations()` and `byFullyQualifiedTypeName()` are available as building blocks.
 
@@ -158,7 +251,7 @@ EventExternalizationConfiguration externalization() {
 
 `module-listener` (default):: The event is stored as an event publication in the publishing transaction and sent on a worker thread after the commit. The publication completes when the broker acknowledged. When the send fails, the publication stays incomplete with status `FAILED` and the event publication registry resubmits it like any module listener publication, for example on restart or through `IncompleteEventPublications` and `FailedEventPublications`. Nothing is sent when the transaction rolls back.
 
-`outbox`:: The event is recorded in the publishing transaction and a job sends it later: through the event publication registry, or as a JobRunr job when `quarkus-modulith-events-jobrunr` is present. The registry outbox is drained after every transaction that recorded events, at startup and every `quarkus.modulith.events.externalization.outbox.interval`. Each run reads the pending publications page by page (`outbox.batch-size`, filtered by the store), sends them oldest first and waits for each acknowledgement, at most `outbox.send-timeout`. A failure stops the run, so later events do not overtake the failed one, and the next run starts with it again. Publications are claimed with a conditional update before they are sent, so several instances never send the same one; a run stops at a publication another instance is sending. A publication claimed or processing for longer than `outbox.send-timeout` plus `outbox.stale-after` belongs to an instance that stopped, and the next run takes it over. A publication whose event cannot be read (its type is gone, its JSON does not match) is marked `FAILED` with one more attempt and skipped, so it never blocks the outbox. With `quarkus.modulith.events.resubmission.abandon-after-attempts`, a publication that failed that many times, for example a message the broker always rejects, is skipped with a warning and listed by `AbandonedEventPublications`; without it, the drain keeps retrying it before the later ones. At shutdown the drain stops taking runs and waits up to `outbox.send-timeout` for the current one. `interval` and `send-timeout` must be positive, `stale-after` must not be negative and `batch-size` must be at least 1, or the application does not start. The event publication registry's own resubmission jobs leave outbox publications to the drain. This mode needs an event publication store.
+`outbox`:: The event is recorded in the publishing transaction and a job sends it later: through the event publication registry, or as a JobRunr job when `quarkus-modulith-events-jobrunr` is present. The registry outbox is drained after every transaction that recorded events, at startup and every `quarkus.modulith.events.externalization.outbox.interval`. Each run reads the pending publications page by page (`outbox.batch-size`, filtered by the store), sends them oldest first and waits for each acknowledgement, at most `outbox.send-timeout`. A failure stops the run, so later events do not overtake the failed one, and the next run starts with it again. Publications are claimed with a conditional update before they are sent, so several instances never send the same one; a run stops at a publication another instance is sending. A publication claimed or processing for longer than `outbox.send-timeout` plus `outbox.stale-after` belongs to an instance that stopped, and the next run takes it over. A publication whose event cannot be read (its type is gone, its JSON does not match) is marked `FAILED` with one more attempt and skipped, so it never blocks the outbox. With `quarkus.modulith.events.resubmission.abandon-after-attempts`, a publication that failed that many times, for example a message the broker always rejects, is marked `ABANDONED` as the completion mode says (see xref:events.adoc#abandoning-publications[Abandoning publications]), logged at `WARN` and listed by `AbandonedEventPublications`, as is one an `AbandonPolicy` bean gives up on (a store that does not record the status leaves it `FAILED` and the drain skips it with one warning); without it, the drain keeps retrying it before the later ones. At shutdown the drain stops taking runs and waits up to `outbox.send-timeout` for the current one. `interval` and `send-timeout` must be positive, `stale-after` must not be negative and `batch-size` must be at least 1, or the application does not start. The event publication registry's own resubmission jobs leave outbox publications to the drain. This mode needs an event publication store.
 
 Sends and their outcomes run on the executor of module listeners, `quarkus.modulith.listeners.executor`: the worker pool by default, or virtual threads.
 
@@ -178,11 +271,15 @@ include::includes/quarkus-modulith-events-jms.adoc[leveloffset=+1, opts=optional
 
 == Differences from Spring Modulith
 
-* Routing expressions are compiled at build time instead of being evaluated with SpEL; see <<_routing_expressions>> for the supported forms.
+* Routing expressions are compiled at build time instead of being evaluated with SpEL; see <<_routing_expressions>> for the supported forms and for what fails the build. Expressions outside `@Externalized` are compiled only for the annotations listed in `quarkus.modulith.events.externalization.routing-annotations`; an expression a routing function builds at run time is not evaluated.
+* `RoutingTarget.getKey()` returns `Optional<String>`, where Spring Modulith returns a nullable `String`. `RoutingTarget.withLiteralKey` and the literal keys of `routeKey` are additions: Spring Modulith evaluates a computed key that looks like an expression.
+* With several transports there is one event publication per event for all of them, where Spring Modulith stores one per broker module; see <<multiple-transports>> for what that means for retries.
+* The registry outbox sends the publications of all event types in one global order, oldest first, and a failed one holds back the later ones. Spring Modulith's outbox integrations order and retry per job.
+* JobRunr jobs are only run for event types the build knows can be externalized.
 * Quarkus Messaging channels are declared at build time, so the messaging transport generates one channel per target it knows and uses a default channel for the others. One `enable-json` property replaces Spring's Kafka and RabbitMQ ones.
 * RabbitMQ and JMS send the configured headers, Spring Modulith's transports drop them. RabbitMQ publisher confirms are on in both modes.
 * JobRunr jobs carry the event as JSON in a job request instead of a lambda.
 * Qualified CDI events are not externalized.
 * Package matching is per package segment: the package `com.acme` does not contain `com.acmeextra`.
-* The registry outbox mode is native to Quarkus Modulith. Spring Modulith 2.1.2 delegates `outbox` mode to Namastack Outbox or JobRunr; Namastack is a Spring Boot library and is not supported.
+* The registry outbox mode is native to Quarkus Modulith. Spring Modulith 2.2.0 delegates `outbox` mode to Namastack Outbox or JobRunr; Namastack is a Spring Boot library and is not supported.
 * `EventExternalized` is observed with wildcard type arguments.

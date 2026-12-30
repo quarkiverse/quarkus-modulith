@@ -16,9 +16,10 @@ import io.quarkus.scheduler.Scheduled.ConcurrentExecution;
 import io.quarkus.scheduler.Scheduler;
 
 /**
- * Registers one scheduler job per unit of the configured {@link Granularity} when the application starts. The jobs use
- * Quartz cron expressions in the configured zone, so the daily job runs at midnight of that zone, and skip an
- * execution while the previous one still runs.
+ * Registers one scheduler job per {@link Moments.Task} of {@link Moments#getTasksToBeScheduled()} when the application
+ * starts. The jobs use Quartz cron expressions in the configured zone, so the daily job runs at midnight of that zone,
+ * and skip an execution while the previous one still runs. The extension does not register this bean with the time
+ * machine, whose time only moves when a test shifts it.
  * <p>
  * Every instance of the application registers the jobs, so in a cluster each instance publishes every event, unless
  * {@value #JOBS_ENABLED} is {@code false} on it.
@@ -54,28 +55,19 @@ class MomentsJobs {
             LOG.info("The scheduler is not running, so Moments publishes no passage of time events on its own");
             return;
         }
-        MomentsProperties properties = moments.getProperties();
-        Granularity granularity = properties.getGranularity();
-        String zone = properties.getZoneId().getId();
-        schedule(granularity, Granularity.SECONDS, "* * * * * ?", zone, moments::everySecond);
-        schedule(granularity, Granularity.MINUTES, "0 * * * * ?", zone, moments::everyMinute);
-        schedule(granularity, Granularity.HOURS, "0 0 * * * ?", zone, moments::everyHour);
-        schedule(granularity, Granularity.DAYS, "0 0 0 * * ?", zone, moments::everyMidnight);
-        LOG.infof("Moments publishes the passage of time events from this instance. With several instances, set %s"
-                + " to false on all but one, or every instance publishes every event", JOBS_ENABLED);
-    }
-
-    private void schedule(Granularity configured, Granularity unit, String cron, String zone, Runnable tick) {
-        if (configured.includes(unit)) {
-            String identity = JOB_PREFIX + unit.name().toLowerCase(Locale.ROOT);
+        String zone = moments.getProperties().getZoneId().getId();
+        for (Moments.Task task : moments.getTasksToBeScheduled()) {
+            String identity = JOB_PREFIX + task.getGranularity().name().toLowerCase(Locale.ROOT);
             scheduler.newJob(identity)
-                    .setCron(cron)
+                    .setCron(task.getExpression())
                     .setTimeZone(zone)
                     .setConcurrentExecution(ConcurrentExecution.SKIP)
                     .setDescription("Publishes the passage of time events of Quarkus Modulith Moments")
-                    .setTask(new MomentsJob(tick))
+                    .setTask(new MomentsJob(task.getTask()))
                     .schedule();
-            LOG.debugf("Scheduled %s with cron %s in zone %s", identity, cron, zone);
+            LOG.debugf("Scheduled %s with cron %s in zone %s", identity, task.getExpression(), zone);
         }
+        LOG.infof("Moments publishes the passage of time events from this instance. With several instances, set %s"
+                + " to false on all but one, or every instance publishes every event", JOBS_ENABLED);
     }
 }

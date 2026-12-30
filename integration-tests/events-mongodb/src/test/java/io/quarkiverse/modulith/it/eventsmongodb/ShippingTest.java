@@ -39,4 +39,20 @@ class ShippingTest {
         given().get("/parcels").then().statusCode(200).body("", empty());
         given().get("/parcels/published").then().statusCode(200).body("", empty());
     }
+
+    @Test
+    void abandonsThePublicationWhichIsThenNoLongerIncomplete() {
+        // arrange
+        given().post("/parcels/p-3").then().statusCode(204);
+
+        // act
+        var abandoned = given().post("/parcels/published/abandonment");
+        var again = given().post("/parcels/published/abandonment");
+
+        // assert
+        abandoned.then().statusCode(200).body(equalTo("1"));
+        again.then().statusCode(200).body(equalTo("0"));
+        given().get("/parcels/abandoned").then().statusCode(200).body("", contains("p-3"));
+        given().get("/parcels/published").then().statusCode(200).body("", empty());
+    }
 }

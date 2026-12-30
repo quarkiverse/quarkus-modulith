@@ -447,6 +447,26 @@ class ModuleEventDispatcherTest {
     }
 
     @Test
+    void refusesToRedeliverAnEventItsListenerDoesNotTake() {
+        // arrange
+        TestDispatcher dispatcher = dispatcher(CompletionTiming.IN_LISTENER, listener("l", OrderShipped.class, false));
+        dispatcher.registry = Optional.of(registry);
+        UUID publication = new UUID(0, 7);
+
+        // act & assert
+        assertThatThrownBy(() -> dispatcher.redeliver(publication, "l", new Unrelated("u-1")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Event publication " + publication + " does not hold a " + OrderShipped.class.getName()
+                        + ", the event type of its listener l: " + Unrelated.class.getName());
+        assertThatThrownBy(() -> dispatcher.redeliver(publication, "l", null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Event publication " + publication + " does not hold a " + OrderShipped.class.getName()
+                        + ", the event type of its listener l: no event");
+        assertThat(calls).isEmpty();
+        assertThat(registry.calls).isEmpty();
+    }
+
+    @Test
     void logsARedeliveryWithoutRegistryInsteadOfCallingTheListener() {
         // arrange
         TestDispatcher dispatcher = dispatcher(CompletionTiming.IN_LISTENER, listener("l", OrderShipped.class, false));

@@ -15,6 +15,7 @@ import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -81,6 +82,72 @@ class EdgeCasesTest {
         assertThat(scanned.dependencies()).extracting(RawDependency::description).containsExactly(
                 "Method <a.b.Gen$Part.first()> gets field <c.d.Shared.value> in (Gen.java:0)",
                 "Method <a.b.Gen$Part.lambda$gone$0()> sets field <c.d.Target.value> in (Gen.java:0)");
+    }
+
+    /**
+     * A class with one {@code try} block per method: the first without any line number, as compiled with
+     * {@code -g:none}, the second starting after the last line number, the third on a line of its own.
+     */
+    static byte[] catching() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "a/b/Catcher", null, "java/lang/Object", null);
+        tryBlock(writer, "withoutLines", 0, 0);
+        tryBlock(writer, "afterALine", 7, 0);
+        tryBlock(writer, "onItsOwnLine", 7, 9);
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /**
+     * @param lineBefore the line of the instruction before the block, 0 for none
+     * @param lineOfStart the line of the start of the block, 0 for none
+     */
+    static void tryBlock(ClassWriter writer, String name, int lineBefore, int lineOfStart) {
+        MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, name, "()V", null, null);
+        Label before = new Label();
+        Label start = new Label();
+        Label end = new Label();
+        Label handler = new Label();
+        method.visitCode();
+        method.visitTryCatchBlock(start, end, handler, "c/d/Failure");
+        method.visitTryCatchBlock(start, end, handler, "c/d/Refusal");
+        method.visitLabel(before);
+        if (lineBefore > 0) {
+            method.visitLineNumber(lineBefore, before);
+        }
+        method.visitFieldInsn(Opcodes.GETSTATIC, "c/d/Target", "value", "I");
+        method.visitInsn(Opcodes.POP);
+        method.visitLabel(start);
+        if (lineOfStart > 0) {
+            method.visitLineNumber(lineOfStart, start);
+        }
+        method.visitInsn(Opcodes.NOP);
+        method.visitLabel(end);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitLabel(handler);
+        method.visitFrame(Opcodes.F_SAME1, 0, null, 1, new Object[] { "java/lang/Throwable" });
+        method.visitInsn(Opcodes.POP);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(1, 0);
+        method.visitEnd();
+    }
+
+    @Test
+    void recordsCaughtTypesOfBlocksWithoutALineOfTheirOwnAtTheLastKnownLine() {
+        // act
+        ScannedClass scanned = ClassFileScanner.scan(catching());
+
+        // assert
+        assertThat(scanned.dependencies()).extracting(RawDependency::description).containsExactly(
+                "Method <a.b.Catcher.withoutLines()> gets field <c.d.Target.value> in (Catcher.java:0)",
+                "Method <a.b.Catcher.withoutLines()> catches type <c.d.Failure> in (Catcher.java:0)",
+                "Method <a.b.Catcher.withoutLines()> catches type <c.d.Refusal> in (Catcher.java:0)",
+                "Method <a.b.Catcher.afterALine()> gets field <c.d.Target.value> in (Catcher.java:7)",
+                "Method <a.b.Catcher.afterALine()> catches type <c.d.Failure> in (Catcher.java:7)",
+                "Method <a.b.Catcher.afterALine()> catches type <c.d.Refusal> in (Catcher.java:7)",
+                "Method <a.b.Catcher.onItsOwnLine()> gets field <c.d.Target.value> in (Catcher.java:7)",
+                "Method <a.b.Catcher.onItsOwnLine()> catches type <c.d.Failure> in (Catcher.java:9)",
+                "Method <a.b.Catcher.onItsOwnLine()> catches type <c.d.Refusal> in (Catcher.java:9)");
     }
 
     @Test

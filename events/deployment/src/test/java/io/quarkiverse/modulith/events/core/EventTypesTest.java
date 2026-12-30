@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.quarkiverse.modulith.events.tck.TckEvent;
@@ -17,9 +18,51 @@ class EventTypesTest {
 
     private final ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
 
+    @BeforeEach
+    void forgetReportedTypes() {
+        EventTypes.REPORTED_MISSING.clear();
+    }
+
     @AfterEach
     void restoreContextLoader() {
         Thread.currentThread().setContextClassLoader(contextLoader);
+        EventTypes.REPORTED_MISSING.clear();
+    }
+
+    @Test
+    void printsAStoredNameWithoutWhatCouldForgeALogLine() {
+        // arrange
+        String forged = "com.acme.Gone\n2026-01-01 ERROR forged line";
+        String longName = "a".repeat(300);
+
+        // act
+        Throwable thrown = catchThrowable(() -> EventTypes.load(PUBLICATION, forged));
+        Throwable shortened = catchThrowable(() -> EventTypes.load(PUBLICATION, longName));
+
+        // assert
+        assertThat(thrown).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Cannot read event publication " + PUBLICATION
+                        + " of type com.acme.Gone?2026-01-01?ERROR?forged?line");
+        assertThat(thrown.getCause()).isInstanceOf(ClassNotFoundException.class)
+                .hasMessage("com.acme.Gone?2026-01-01?ERROR?forged?line");
+        assertThat(shortened).hasMessage("Cannot read event publication " + PUBLICATION + " of type " + "a".repeat(255));
+        assertThat(EventTypes.REPORTED_MISSING).containsExactlyInAnyOrder("com.acme.Gone?2026-01-01?ERROR?forged?line",
+                "a".repeat(255));
+        assertThat(EventTypes.printable("[Lcom.acme.Outer$Inner_1;")).isEqualTo("[Lcom.acme.Outer$Inner_1;");
+        assertThat(EventTypes.printable(null)).isEqualTo("?");
+    }
+
+    @Test
+    void remembersOnlySoManyMissingTypes() {
+        // act
+        for (int i = 0; i <= EventTypes.MAX_REPORTED; i++) {
+            String type = "com.acme.Missing" + i;
+            catchThrowable(() -> EventTypes.load(PUBLICATION, type));
+        }
+
+        // assert
+        assertThat(EventTypes.REPORTED_MISSING).hasSize(EventTypes.MAX_REPORTED)
+                .doesNotContain("com.acme.Missing" + EventTypes.MAX_REPORTED);
     }
 
     @Test

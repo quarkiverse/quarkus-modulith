@@ -8,10 +8,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import jakarta.inject.Singleton;
+
 import org.jboss.jandex.DotName;
+import org.jboss.logging.Logger;
 import org.jobrunr.quarkus.autoconfigure.JobRunrBuildTimeConfiguration;
 
 import io.quarkiverse.modulith.events.ExternalizationMode;
+import io.quarkiverse.modulith.events.deployment.externalization.ExternalizableEventTypesBuildItem;
 import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationBuildItem;
 import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationBuildTimeConfig;
 import io.quarkiverse.modulith.events.deployment.externalization.ExternalizationStrategyBuildItem;
@@ -19,6 +23,8 @@ import io.quarkiverse.modulith.events.deployment.externalization.Externalization
 import io.quarkiverse.modulith.events.externalization.EventExternalizationTransport;
 import io.quarkiverse.modulith.events.jobrunr.JobRunrExternalizationTransport;
 import io.quarkiverse.modulith.events.jobrunr.runtime.EventExternalizerJobRunrTransport;
+import io.quarkiverse.modulith.events.jobrunr.runtime.ExternalizableEventTypes;
+import io.quarkiverse.modulith.events.jobrunr.runtime.ExternalizableEventTypesCreator;
 import io.quarkiverse.modulith.events.jobrunr.runtime.ExternalizationJobRequest;
 import io.quarkiverse.modulith.events.jobrunr.runtime.ExternalizationJobRequestHandler;
 import io.quarkiverse.modulith.events.jobrunr.runtime.IndexedDatabaseCreator;
@@ -27,6 +33,8 @@ import io.quarkiverse.modulith.events.jobrunr.runtime.JobRunrExternalizationJobs
 import io.quarkiverse.modulith.events.jobrunr.runtime.NoBrokerTransport;
 import io.quarkiverse.modulith.events.jobrunr.runtime.TransactionalStorageProviderProducer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
+import io.quarkus.arc.deployment.BeanRegistrationPhaseBuildItem;
+import io.quarkus.arc.deployment.BeanRegistrationPhaseBuildItem.BeanConfiguratorBuildItem;
 import io.quarkus.arc.deployment.ExcludedTypeBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem;
 import io.quarkus.arc.deployment.ValidationPhaseBuildItem.ValidationErrorBuildItem;
@@ -54,6 +62,7 @@ class EventsJobrunrProcessor {
     static final String TRANSPORT_NAME = "jobrunr";
     private static final DotName JOBRUNR_TRANSPORT = DotName.createSimple(JobRunrExternalizationTransport.class);
     private static final DotName BROKER_TRANSPORT = DotName.createSimple(EventExternalizationTransport.class);
+    private static final Logger LOG = Logger.getLogger(EventsJobrunrProcessor.class);
     private static final String REASON = "Quarkus Modulith externalization through JobRunr";
 
     @BuildStep
@@ -133,6 +142,34 @@ class EventsJobrunrProcessor {
                 .reason(REASON + ": JobRunr's background job server names its virtual worker threads by reflection,"
                         + " and JobRunr's extension registers only the Thread.Builder interface")
                 .build());
+    }
+
+    /**
+     * Hands the event types the build found can be externalized to the job request handler, which reads back the
+     * events of no other type.
+     */
+    @BuildStep
+    void eventTypes(ExternalizationBuildItem externalization, ExternalizableEventTypesBuildItem types,
+            BeanRegistrationPhaseBuildItem registration, BuildProducer<BeanConfiguratorBuildItem> configurators,
+            BuildProducer<ReflectiveClassBuildItem> reflection) {
+        if (!externalization.isActive() || externalization.getMode() != ExternalizationMode.OUTBOX) {
+            return;
+        }
+        reflection.produce(ReflectiveClassBuildItem.builder(types.getTypeNames().toArray(String[]::new))
+                .reason(REASON + ": the job request handler looks the allowed event types up by name").build());
+        if (!types.isRestricted()) {
+            LOG.warn("The application fires events through Event<Object> and declares its own"
+                    + " EventExternalizationConfiguration, so any event type may be externalized and JobRunr"
+                    + " externalization jobs are not restricted to known event types: inject Event<X> of the event"
+                    + " types instead");
+        }
+        configurators.produce(new BeanConfiguratorBuildItem(registration.getContext()
+                .configure(ExternalizableEventTypes.class)
+                .types(ExternalizableEventTypes.class)
+                .scope(Singleton.class)
+                .param(ExternalizableEventTypesCreator.TYPES,
+                        types.getTypeNames().stream().sorted().toArray(String[]::new))
+                .creator(ExternalizableEventTypesCreator.class)));
     }
 
     @BuildStep

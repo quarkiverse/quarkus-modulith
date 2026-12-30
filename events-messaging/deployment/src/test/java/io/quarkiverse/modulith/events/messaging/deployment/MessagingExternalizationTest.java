@@ -1,11 +1,15 @@
 package io.quarkiverse.modulith.events.messaging.deployment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 import jakarta.inject.Inject;
 
@@ -19,6 +23,7 @@ import io.quarkiverse.modulith.events.EventPublication.Status;
 import io.quarkiverse.modulith.events.RoutingTarget;
 import io.quarkiverse.modulith.events.core.EventPublicationRepository;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
+import io.quarkiverse.modulith.events.externalization.EventExternalizationTransport;
 import io.quarkiverse.modulith.events.messaging.RoutingMetadata;
 import io.quarkiverse.modulith.events.messaging.deployment.fixtures.shop.order.OrderAudited;
 import io.quarkiverse.modulith.events.messaging.deployment.fixtures.shop.order.OrderCancelled;
@@ -36,6 +41,7 @@ import io.quarkiverse.modulith.events.spi.EventRedelivery;
 import io.quarkus.test.QuarkusExtensionTest;
 import io.smallrye.reactive.messaging.amqp.OutgoingAmqpMetadata;
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata;
+import io.smallrye.reactive.messaging.pulsar.PulsarOutgoingMessageMetadata;
 import io.smallrye.reactive.messaging.rabbitmq.OutgoingRabbitMQMetadata;
 
 class MessagingExternalizationTest {
@@ -66,6 +72,9 @@ class MessagingExternalizationTest {
 
     @Inject
     EventRedelivery redelivery;
+
+    @Inject
+    EventExternalizationTransport transport;
 
     @BeforeEach
     void reset() {
@@ -114,6 +123,9 @@ class MessagingExternalizationTest {
         assertThat(amqp.getAddress()).isNull();
         assertThat(amqp.getContentType()).isEqualTo("application/json");
         assertThat(amqp.getProperties().getString("tenant")).isEqualTo("acme");
+        PulsarOutgoingMessageMetadata pulsar = message.getMetadata(PulsarOutgoingMessageMetadata.class).orElseThrow();
+        assertThat(pulsar.getKey()).isEqualTo("o-1");
+        assertThat(pulsar.getProperties()).isEqualTo(Map.of("tenant", "acme"));
     }
 
     @Test
@@ -160,6 +172,7 @@ class MessagingExternalizationTest {
         assertThat(cancelled.getMetadata(OutgoingKafkaRecordMetadata.class).orElseThrow().getKey()).isNull();
         assertThat(cancelled.getMetadata(OutgoingRabbitMQMetadata.class).orElseThrow().getRoutingKey()).isNull();
         assertThat(cancelled.getMetadata(OutgoingAmqpMetadata.class).orElseThrow().getSubject()).isNull();
+        assertThat(cancelled.getMetadata(PulsarOutgoingMessageMetadata.class).orElseThrow().hasKey()).isFalse();
     }
 
     @Test
@@ -186,6 +199,7 @@ class MessagingExternalizationTest {
         assertThat(message.getMetadata(OutgoingKafkaRecordMetadata.class).orElseThrow().getTopic())
                 .isEqualTo("eu-orders");
         assertThat(message.getMetadata(OutgoingAmqpMetadata.class).orElseThrow().getAddress()).isEqualTo("eu-orders");
+        assertThat(message.getMetadata(PulsarOutgoingMessageMetadata.class).orElseThrow().getKey()).isEqualTo("o-6");
     }
 
     @Test
@@ -206,6 +220,22 @@ class MessagingExternalizationTest {
         assertThat(repository.findIncompletePublications()).isEmpty();
         assertThat(broker.received("orders")).hasSize(2);
         assertThat(externalized.received()).hasSize(1);
+    }
+
+    @Test
+    void namesTheTargetWithoutTheKeyWhenTheBrokerDoesNotAcknowledgeInTime() {
+        // arrange
+        broker.mode(BrokerMode.SILENT);
+
+        // act
+        CompletableFuture<?> sent = transport.externalize(new OrderPlaced("o-9", "acme"),
+                RoutingTarget.parse("orders::customer-4711"), Map.of()).toCompletableFuture();
+
+        // assert
+        assertThatThrownBy(sent::get).isInstanceOf(ExecutionException.class).cause()
+                .isInstanceOf(TimeoutException.class)
+                .hasMessage("The broker did not acknowledge the message sent to orders within PT0.5S"
+                        + " (quarkus.modulith.events.messaging.ack-timeout)");
     }
 
     @Test

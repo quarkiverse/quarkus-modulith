@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 
 import org.hibernate.FlushMode;
 import org.hibernate.Session;
+import org.hibernate.query.MutationQuery;
 import org.hibernate.query.SelectionQuery;
 
 import io.quarkiverse.modulith.events.EventPublication.Status;
@@ -21,12 +22,17 @@ import io.quarkiverse.modulith.events.core.FailedCriteria;
 import io.quarkiverse.modulith.events.core.PageCriteria;
 import io.quarkiverse.modulith.events.core.PublicationTargetIdentifier;
 import io.quarkiverse.modulith.events.core.TargetEventPublication;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 
 /**
  * The event publication repository on Hibernate ORM, like Spring Modulith's {@code JpaEventPublicationRepository}.
  * Every filter runs in the database and pages are read with a keyset on publication date and identifier. Methods run
  * in the caller's transaction. A publication date bound at or after {@link EventPublicationRepository#FAR_FUTURE} is
  * no bound, so that {@link Instant#MAX} never reaches a database timestamp.
+ * <p>
+ * A completed publication has a completion date and the status {@code COMPLETED} or none, as in Spring Modulith 2.2,
+ * so abandoned ones are not among them. No statement about incomplete or completed publications names the status
+ * {@code ABANDONED}: a table created before 2.2.0 may not accept the value, see {@link AbandonedStatusProbe}.
  * <p>
  * The bean is {@code DefaultJpaEventPublicationRepository}, a default bean that an application's own
  * {@link EventPublicationRepository} replaces.
@@ -37,7 +43,9 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
     static final int READ_PAGE_SIZE = 100;
     private static final String INCOMPLETE = "JpaEventPublication";
     private static final String ARCHIVED = "ArchivedJpaEventPublication";
+    private static final String COMPLETED = "p.completionDate is not null and (p.status is null or p.status = :completed)";
     private static final String ORDER = " order by p.publicationDate, p.id";
+    private static final String ABANDONED_LITERAL = Status.class.getName() + "." + Status.ABANDONED.name();
     private static final String AFTER = " and (p.publicationDate > :afterDate"
             + " or (p.publicationDate = :afterDate and p.id > :afterId))";
 
@@ -49,6 +57,8 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Inject
     EventsFixedConfig config;
+
+    final AbandonedStatusProbe abandonedStatus = new AbandonedStatusProbe();
 
     /**
      * Persists the row. In a session that does not flush by itself, the session of a read-only listener transaction,
@@ -87,9 +97,9 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
         switch (config.completionMode()) {
             case DELETE -> Mutations.execute(session().createMutationQuery("delete from JpaEventPublication p where p.id = :id")
                     .setParameter("id", identifier));
-            case ARCHIVE -> archive(identifier, completionDate);
+            case ARCHIVE -> archive(identifier, completionDate, Status.COMPLETED);
             default -> Mutations.execute(session().createMutationQuery("update JpaEventPublication p set p.status = :status,"
-                    + " p.completionDate = :date where p.id = :id")
+                    + " p.completionDate = :date where p.id = :id and p.completionDate is null")
                     .setParameter("status", Status.COMPLETED)
                     .setParameter("date", completionDate)
                     .setParameter("id", identifier));
@@ -99,22 +109,113 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
     /**
      * Moves the row with mutation queries, which run right away whatever the flush mode, so a read-only listener
      * transaction (manual flushing) still archives its completion. A later second completion of the same publication
-     * finds no row to move. Two completions racing each other make the second insert fail on the archive's key, which
+     * finds no row to move and leaves the archived one, completed or abandoned, as it is. Two completions racing each other
+     * make the second insert fail on the archive's key, which
      * rolls back the second listener transaction with timing {@code in-listener}: the first one completed it.
      */
-    private void archive(UUID identifier, Instant completionDate) {
-        Mutations.execute(session().createMutationQuery("insert into ArchivedJpaEventPublication (id, listenerId, eventType,"
-                + " serializedEvent, publicationDate, completionDate, status, completionAttempts, lastResubmissionDate)"
-                + " select p.id, p.listenerId, p.eventType, p.serializedEvent, p.publicationDate, p.completionDate,"
-                + " p.status, p.completionAttempts, p.lastResubmissionDate from JpaEventPublication p where p.id = :id")
+    private boolean archive(UUID identifier, Instant completionDate, Status status) {
+        int moved = Mutations.execute(session()
+                .createMutationQuery("insert into ArchivedJpaEventPublication (id, listenerId, eventType,"
+                        + " serializedEvent, publicationDate, completionDate, status, completionAttempts, lastResubmissionDate)"
+                        + " select p.id, p.listenerId, p.eventType, p.serializedEvent, p.publicationDate, p.completionDate,"
+                        + " p.status, p.completionAttempts, p.lastResubmissionDate from JpaEventPublication p where p.id = :id")
                 .setParameter("id", identifier));
+        if (moved == 0) {
+            return false;
+        }
         Mutations.execute(session().createMutationQuery("update ArchivedJpaEventPublication p set p.status = :status,"
                 + " p.completionDate = :date where p.id = :id")
-                .setParameter("status", Status.COMPLETED)
+                .setParameter("status", status)
                 .setParameter("date", completionDate)
                 .setParameter("id", identifier));
         Mutations.execute(session().createMutationQuery("delete from JpaEventPublication p where p.id = :id")
                 .setParameter("id", identifier));
+        return true;
+    }
+
+    /**
+     * One conditional statement decides, so a publication another instance claimed, is delivering or completed in the
+     * meantime is left alone. In archive mode that statement sets the completion date, which also locks the row: the
+     * copy to the archive, with the status, and the removal follow in the same transaction.
+     *
+     * @return {@code false} too when the table does not accept the status, see {@link AbandonedStatusProbe}
+     */
+    @Override
+    public boolean markAbandoned(UUID identifier, Instant abandonmentDate, Optional<Status> expectedStatus) {
+        String guard = " where p.id = :id and p.completionDate is null" + expectedStatus
+                .map(status -> status == Status.FAILED ? " and (p.status = :expected or p.status is null)"
+                        : " and p.status = :expected")
+                .orElse("");
+        CompletionMode completion = config.completionMode();
+        if (completion == CompletionMode.DELETE) {
+            return Mutations.execute(expecting(session().createMutationQuery("delete from JpaEventPublication p" + guard)
+                    .setParameter("id", identifier), expectedStatus)) == 1;
+        }
+        if (!acceptsAbandoned()) {
+            return false;
+        }
+        if (completion == CompletionMode.ARCHIVE) {
+            boolean dated = Mutations.execute(expecting(session().createMutationQuery("update JpaEventPublication p"
+                    + " set p.completionDate = :date" + guard)
+                    .setParameter("date", abandonmentDate)
+                    .setParameter("id", identifier), expectedStatus)) == 1;
+            if (dated) {
+                archive(identifier, abandonmentDate, Status.ABANDONED);
+            }
+            return dated;
+        }
+        return Mutations.execute(expecting(session().createMutationQuery("update JpaEventPublication p"
+                + " set p.status = :status, p.completionDate = :date" + guard)
+                .setParameter("status", Status.ABANDONED)
+                .setParameter("date", abandonmentDate)
+                .setParameter("id", identifier), expectedStatus)) == 1;
+    }
+
+    private static MutationQuery expecting(MutationQuery query, Optional<Status> expectedStatus) {
+        expectedStatus.ifPresent(status -> query.setParameter("expected", status));
+        return query;
+    }
+
+    /**
+     * Asks the table once whether it stores the status, in a transaction of its own that the probe's exception rolls
+     * back. Only the statements that write the status ask this.
+     */
+    boolean acceptsAbandoned() {
+        return abandonedStatus.accepted(() -> QuarkusTransaction.requiringNew().run(() -> {
+            UUID id = UUID.randomUUID();
+            Mutations.execute(session().createMutationQuery("insert into " + completedEntity()
+                    + " (id, listenerId, eventType, serializedEvent, publicationDate, status, completionAttempts)"
+                    + " values (:id, :text, :text, :text, :date, :status, 0)")
+                    .setParameter("id", id)
+                    .setParameter("text", "status-probe")
+                    .setParameter("date", Instant.EPOCH)
+                    .setParameter("status", Status.ABANDONED));
+            long stored = session().createSelectionQuery("select count(p) from " + completedEntity()
+                    + " p where p.id = :id and p.status = :status", Long.class)
+                    .setParameter("id", id)
+                    .setParameter("status", Status.ABANDONED)
+                    .getSingleResult();
+            throw new AbandonedStatusProbe.RolledBack(stored);
+        }), completedTable());
+    }
+
+    /**
+     * Asks the table once whether a query can compare its status column with {@code ABANDONED}, with one query in a
+     * transaction of its own, so that the caller's is never the one that fails. The statements that only read or
+     * delete by the status ask this: they never write to find out. The status is a literal of the query, so that a
+     * database that checks the value does so when it prepares the statement, also on an empty table.
+     */
+    boolean comparesAbandoned() {
+        return abandonedStatus.comparable(() -> QuarkusTransaction.requiringNew().run(
+                () -> session().createSelectionQuery("select p.id from " + completedEntity()
+                        + " p where p.status = " + ABANDONED_LITERAL, UUID.class)
+                        .setMaxResults(1)
+                        .getResultList()),
+                completedTable());
+    }
+
+    private String completedTable() {
+        return config.completionMode() == CompletionMode.ARCHIVE ? "event_publication_archive" : "event_publication";
     }
 
     @Override
@@ -162,6 +263,12 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
     }
 
     @Override
+    public Optional<TargetEventPublication> findIncompletePublication(UUID identifier) {
+        return read(select(INCOMPLETE, "p.id = :id and p.completionDate is null").setParameter("id", identifier))
+                .stream().findFirst();
+    }
+
+    @Override
     public List<TargetEventPublication> findIncompletePublications() {
         return read(select(INCOMPLETE, "p.completionDate is null" + ORDER));
     }
@@ -197,7 +304,31 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Override
     public List<TargetEventPublication> findCompletedPublications() {
-        return read(select(completedEntity(), "p.completionDate is not null" + ORDER));
+        return read(select(completedEntity(), COMPLETED + ORDER).setParameter("completed", Status.COMPLETED));
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications() {
+        return findByStatus(Status.ABANDONED);
+    }
+
+    @Override
+    public List<TargetEventPublication> findAbandonedPublications(PageCriteria criteria) {
+        if (!comparesAbandoned()) {
+            return List.of();
+        }
+        return read(page(completedEntity(), "p.status = :status", criteria).setParameter("status", Status.ABANDONED));
+    }
+
+    @Override
+    public int deleteAbandonedPublicationsBefore(Instant instant) {
+        if (!comparesAbandoned()) {
+            return 0;
+        }
+        return Mutations.execute(session().createMutationQuery("delete from " + completedEntity()
+                + " p where p.completionDate < :before and p.status = :status")
+                .setParameter("before", instant)
+                .setParameter("status", Status.ABANDONED));
     }
 
     @Override
@@ -210,11 +341,17 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Override
     public List<TargetEventPublication> findByStatus(Status status) {
+        if (isRejected(status)) {
+            return List.of();
+        }
         return read(select(entityFor(status), withStatus(status) + ORDER).setParameter("status", status));
     }
 
     @Override
     public int countByStatus(Status status) {
+        if (isRejected(status)) {
+            return 0;
+        }
         return session().createSelectionQuery("select count(p) from " + entityFor(status)
                 + " p where " + withStatus(status), Long.class)
                 .setParameter("status", status)
@@ -246,8 +383,8 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Override
     public void deleteCompletedPublications() {
-        Mutations.execute(
-                session().createMutationQuery("delete from " + completedEntity() + " p where p.completionDate is not null"));
+        Mutations.execute(session().createMutationQuery("delete from " + completedEntity() + " p where " + COMPLETED)
+                .setParameter("completed", Status.COMPLETED));
     }
 
     @Override
@@ -257,9 +394,10 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Override
     public int deleteCompletedPublicationsCompletedBefore(Instant instant) {
-        return Mutations.execute(
-                session().createMutationQuery("delete from " + completedEntity() + " p where p.completionDate < :before")
-                        .setParameter("before", instant));
+        return Mutations.execute(session().createMutationQuery("delete from " + completedEntity()
+                + " p where p.completionDate < :before and (p.status is null or p.status = :completed)")
+                .setParameter("before", instant)
+                .setParameter("completed", Status.COMPLETED));
     }
 
     @Override
@@ -269,7 +407,7 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
 
     @Override
     public List<TargetEventPublication> findCompletedPublications(PageCriteria criteria) {
-        return read(page(completedEntity(), "p.completionDate is not null", criteria));
+        return read(page(completedEntity(), COMPLETED, criteria).setParameter("completed", Status.COMPLETED));
     }
 
     @Override
@@ -311,8 +449,12 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
     }
 
     private List<TargetEventPublication> read(SelectionQuery<AbstractJpaEventPublication> query) {
-        return query.getResultList().stream()
-                .<TargetEventPublication> map(row -> new JpaTargetEventPublication(row, serializer)).toList();
+        try {
+            return query.getResultList().stream()
+                    .<TargetEventPublication> map(row -> new JpaTargetEventPublication(row, serializer)).toList();
+        } catch (RuntimeException e) {
+            throw UnknownStoredStatus.explain(e);
+        }
     }
 
     private String completedEntity() {
@@ -331,8 +473,20 @@ public class JpaEventPublicationRepository implements EventPublicationRepository
         };
     }
 
+    /**
+     * @return the entity publications with the status are in: completed and abandoned ones are in the archive in
+     *         archive mode
+     */
     private String entityFor(Status status) {
-        return status == Status.COMPLETED ? completedEntity() : INCOMPLETE;
+        return status.isTerminal() ? completedEntity() : INCOMPLETE;
+    }
+
+    /**
+     * @return whether the status is {@code ABANDONED} on a table that cannot be asked about it, which therefore has
+     *         none
+     */
+    private boolean isRejected(Status status) {
+        return status == Status.ABANDONED && !comparesAbandoned();
     }
 
     private Session session() {

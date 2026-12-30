@@ -89,6 +89,7 @@ public class ObservabilityTest {
         assertThat(span.getEvents()).extracting(it -> it.getName()).containsExactly("exception");
         assertThat(meters.get("module.invocations").tags("module.identifier", "order", "module.name", "Orders",
                 "module.invocation-type", "bean", "error", "IllegalStateException").timer().count()).isEqualTo(1);
+        assertThat(meters.find("module.invocations.active").longTaskTimers()).isEmpty();
     }
 
     @Test

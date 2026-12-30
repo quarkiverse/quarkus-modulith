@@ -32,6 +32,7 @@ import io.quarkiverse.modulith.events.core.TargetEventPublication;
 public class ExternalizationPublications {
 
     private static final Set<Status> ELIGIBLE = Set.of(Status.PUBLISHED, Status.FAILED);
+    private static final Set<Status> STALE_ONLY = Set.of();
     private static final Set<Status> PENDING = Set.of(Status.PUBLISHED, Status.FAILED, Status.RESUBMITTED,
             Status.PROCESSING);
 
@@ -109,6 +110,37 @@ public class ExternalizationPublications {
     public boolean claim(UUID publicationId, Duration staleAfter) {
         Instant now = clock.instant();
         return repository.claim(publicationId, ELIGIBLE, now.minus(staleAfter), now);
+    }
+
+    /**
+     * Takes over a claimed or processing publication whose last claim is older than {@code staleAfter}, whose sender
+     * stopped, and no other one, with the conditional update of {@link #claim}.
+     *
+     * @return whether this call took it over
+     */
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public boolean claimStale(UUID publicationId, Duration staleAfter) {
+        Instant now = clock.instant();
+        return repository.claim(publicationId, STALE_ONLY, now.minus(staleAfter), now);
+    }
+
+    /**
+     * Marks the publication abandoned with a conditional update, so only one caller succeeds, also across instances,
+     * and a publication that left the expected status in the meantime is left alone.
+     *
+     * @return whether this call abandoned it, {@code false} too when the store does not record abandoned publications
+     */
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public boolean markAbandoned(UUID publicationId, Status expectedStatus) {
+        return repository.markAbandoned(publicationId, clock.instant(), Optional.of(expectedStatus));
+    }
+
+    /**
+     * @return the status of the publication while it is not completed, abandoned or removed, empty once it is
+     */
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public Optional<Status> pendingStatus(UUID publicationId) {
+        return repository.findIncompletePublication(publicationId).map(TargetEventPublication::getStatus);
     }
 
     /**

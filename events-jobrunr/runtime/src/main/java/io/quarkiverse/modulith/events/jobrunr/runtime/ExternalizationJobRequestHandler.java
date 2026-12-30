@@ -17,7 +17,8 @@ import io.quarkiverse.modulith.events.jobrunr.JobRunrExternalizationTransport;
 
 /**
  * Runs the externalization jobs: reads the event back and hands it to the transport the job names. JobRunr retries the
- * job when the transport throws.
+ * job when the transport throws. The job is read from the job storage, so the handler only reads back events of the
+ * types this application externalizes (see {@link ExternalizableEventTypes}) and fails the job for any other type.
  */
 @Singleton
 public class ExternalizationJobRequestHandler implements JobRequestHandler<ExternalizationJobRequest> {
@@ -30,6 +31,9 @@ public class ExternalizationJobRequestHandler implements JobRequestHandler<Exter
 
     @Inject
     EventSerializer serializer;
+
+    @Inject
+    ExternalizableEventTypes eventTypes;
 
     Map<String, JobRunrExternalizationTransport> byName;
 
@@ -44,7 +48,7 @@ public class ExternalizationJobRequestHandler implements JobRequestHandler<Exter
                 .orElseThrow(() -> new IllegalStateException("The job names the JobRunrExternalizationTransport "
                         + request.getTransport() + ", which is not a bean of this application: add it back, or"
                         + " delete the job in the JobRunr dashboard"));
-        Class<?> type = Class.forName(request.getEventType(), true, Thread.currentThread().getContextClassLoader());
+        Class<?> type = eventTypes.load(request.getEventType());
         LOG.debugf("Externalizing an event of type %s through %s", request.getEventType(), request.getTransport());
         transport.externalize(serializer.deserialize(request.getEvent(), type));
     }

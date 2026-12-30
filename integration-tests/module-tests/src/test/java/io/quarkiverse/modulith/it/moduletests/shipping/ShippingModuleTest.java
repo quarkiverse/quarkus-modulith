@@ -42,15 +42,15 @@ class ShippingModuleTest {
 
         // assert
         assertThat(names).isEqualTo("ModuleTestExecution[module=shipping, mode=ALL_DEPENDENCIES, "
-                + "started=[shipping, inventory, order, catalog, shared, audit]]");
+                + "started=[shipping, inventory, shared, order, catalog, audit]]");
         assertThat(execution.getExtraIncludes()).extracting(ApplicationModule::getName).containsExactly("audit");
         assertThat(execution.getDependencies()).extracting(ApplicationModule::getName)
-                .containsExactly("inventory", "order", "catalog", "shared", "audit");
+                .containsExactly("inventory", "shared", "order", "catalog", "audit");
         assertThat(execution.getModules().getSystemName()).isEqualTo("Module tests");
         assertThat(execution.getBasePackages()).containsExactly(
                 "io.quarkiverse.modulith.it.moduletests.shipping", "io.quarkiverse.modulith.it.moduletests.inventory",
-                "io.quarkiverse.modulith.it.moduletests.order", "io.quarkiverse.modulith.it.moduletests.catalog",
-                "io.quarkiverse.modulith.it.moduletests.shared", "io.quarkiverse.modulith.it.moduletests.audit");
+                "io.quarkiverse.modulith.it.moduletests.shared", "io.quarkiverse.modulith.it.moduletests.order",
+                "io.quarkiverse.modulith.it.moduletests.catalog", "io.quarkiverse.modulith.it.moduletests.audit");
         assertThat(execution.includes("io.quarkiverse.modulith.it.moduletests.ModuleTestsApplication")).isTrue();
         execution.verify();
     }

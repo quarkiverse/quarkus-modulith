@@ -82,7 +82,7 @@ final class ExternalizationRouter implements EventExternalizationConfiguration.R
         Objects.requireNonNull(key, "key");
         Function<Object, RoutingTarget> previous = this.router;
         return withRouter(event -> as(type, event)
-                .map(typed -> previous.apply(typed).withKey(key.apply(typed)))
+                .map(typed -> previous.apply(typed).withLiteralKey(key.apply(typed)))
                 .orElseGet(() -> previous.apply(event)));
     }
 

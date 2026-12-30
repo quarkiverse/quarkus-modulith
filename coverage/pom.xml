@@ -444,6 +444,19 @@
         </dependency>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-integration-tests-events-jsonb</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-integration-tests-events-mongodb</artifactId>
             <version>${project.version}</version>
             <type>pom</type>
@@ -575,6 +588,19 @@
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
             <artifactId>quarkus-modulith-integration-tests-externalization-jobrunr</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkiverse.modulith</groupId>
+            <artifactId>quarkus-modulith-integration-tests-externalization-pulsar</artifactId>
             <version>${project.version}</version>
             <type>pom</type>
             <scope>test</scope>

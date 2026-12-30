@@ -21,6 +21,11 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-arc</artifactId>
         </dependency>
+        <!-- Part of ArC already; named because listeners may return a Uni -->
+        <dependency>
+            <groupId>io.smallrye.reactive</groupId>
+            <artifactId>mutiny</artifactId>
+        </dependency>
         <!-- Optional: enables after-commit delivery and a new transaction per listener -->
         <dependency>
             <groupId>io.quarkus</groupId>

@@ -1,5 +1,8 @@
 package io.quarkiverse.modulith.it.moments.billing;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
 import jakarta.inject.Inject;
 
 import io.quarkiverse.modulith.ApplicationModuleListener;
@@ -9,10 +12,12 @@ import io.quarkiverse.modulith.moments.MonthHasPassed;
 import io.quarkiverse.modulith.moments.QuarterHasPassed;
 import io.quarkiverse.modulith.moments.WeekHasPassed;
 import io.quarkiverse.modulith.moments.YearHasPassed;
+import io.smallrye.mutiny.Uni;
 
 /**
  * Reacts to the passage of time as a billing module would: hourly usage, daily and weekly reports, monthly invoices,
- * quarterly and yearly closing.
+ * quarterly and yearly closing. The closings return their result, so that the packaged application also shows what
+ * a listener returning a {@code CompletionStage} or a {@code Uni} does.
  */
 public class BillingCalendar {
 
@@ -39,13 +44,19 @@ public class BillingCalendar {
         received.add(event);
     }
 
+    /**
+     * The closing of a quarter is done when the returned stage completes.
+     */
     @ApplicationModuleListener
-    void on(QuarterHasPassed event) {
-        received.add(event);
+    CompletionStage<Void> on(QuarterHasPassed event) {
+        return CompletableFuture.runAsync(() -> received.add(event));
     }
 
+    /**
+     * The closing of a year only happens when the returned {@code Uni} is subscribed.
+     */
     @ApplicationModuleListener
-    void on(YearHasPassed event) {
-        received.add(event);
+    Uni<Void> on(YearHasPassed event) {
+        return Uni.createFrom().voidItem().invoke(() -> received.add(event));
     }
 }

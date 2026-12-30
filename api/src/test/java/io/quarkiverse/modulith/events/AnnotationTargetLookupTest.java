@@ -15,7 +15,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.quarkiverse.modulith.events.fixtures.app.billing.CustomerCreated;
 import io.quarkiverse.modulith.events.fixtures.app.billing.DoubleBilled;
 import io.quarkiverse.modulith.events.fixtures.app.billing.InvoiceIssued;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.AllAnnotations;
 import io.quarkiverse.modulith.events.fixtures.app.inventory.BothAnnotations;
+import io.quarkiverse.modulith.events.fixtures.app.inventory.SpringStockMoved;
 import io.quarkiverse.modulith.events.fixtures.app.inventory.StockChanged;
 import io.quarkiverse.modulith.events.fixtures.hidden.HiddenHolder;
 
@@ -46,6 +48,9 @@ class AnnotationTargetLookupTest {
         return List.of(
                 new Object[] { BothAnnotations.class,
                         List.of(Externalized.class.getName(), AnnotationTargetLookup.JMOLECULES_EXTERNALIZED) },
+                new Object[] { AllAnnotations.class, List.of(AnnotationTargetLookup.SPRING_EXTERNALIZED,
+                        Externalized.class.getName(), AnnotationTargetLookup.JMOLECULES_EXTERNALIZED) },
+                new Object[] { SpringStockMoved.class, List.of(AnnotationTargetLookup.SPRING_EXTERNALIZED) },
                 new Object[] { CustomerCreated.class, List.of(Externalized.class.getName()) },
                 new Object[] { InvoiceIssued.class, List.of() });
     }
@@ -61,6 +66,17 @@ class AnnotationTargetLookupTest {
 
         // assert
         assertThat(value).isEqualTo(expected);
+    }
+
+    @Test
+    void readsSpringModulithsAnnotationByName() {
+        // act
+        Optional<ParsedRoutingTarget> target = AnnotationTargetLookup.targetOf(SpringStockMoved.class);
+        boolean annotated = AnnotationTargetLookup.hasExternalizedAnnotation(new SpringStockMoved("s-1"));
+
+        // assert
+        assertThat(target).contains(ParsedRoutingTarget.parse("spring-stock::#{#this.sku()}"));
+        assertThat(annotated).isTrue();
     }
 
     @Test

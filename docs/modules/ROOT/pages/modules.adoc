@@ -10,7 +10,7 @@ between them. The same analysis runs in two places:
 * in a plain JUnit test through `ApplicationModules.of(Application.class)`, exactly like Spring Modulith, without
   starting Quarkus.
 
-Both build the same model from the same class files, with the same rules and messages as Spring Modulith 2.1.2.
+Both build the same model from the same class files, with the same rules and messages as Spring Modulith 2.2.0.
 
 == How modules are found
 
@@ -38,8 +38,7 @@ Only one type of the application may carry `@Modulith` or `@Modulithic`. Like Sp
 
 |the name of a class
 |what an `io.quarkiverse.modulith.core.ApplicationModuleDetectionStrategy` with a public no-argument constructor
-returns. Its `detectNamedInterfaces` method may also define named interfaces in code, for example with
-`NamedInterfaces.builder(basePackage).matching("api", "spi").build()`
+returns. Its `detectNamedInterfaces` method may also define named interfaces in code, see <<Named interfaces in code>>
 |===
 
 A strategy registered in `META-INF/services/io.quarkiverse.modulith.core.ApplicationModuleDetectionStrategy` is used
@@ -112,6 +111,53 @@ constructors and methods of an annotated type join its interface, transitively.
 Everything else is internal. An open module, declared with `@ApplicationModule(type = OPEN)`, exposes all its types
 and is left out of cycle detection.
 
+=== Named interfaces in code
+
+A detection strategy can arrange the named interfaces of a module itself by overriding `detectNamedInterfaces`, with
+the same methods as Spring Modulith 2.2:
+
+[source,java]
+----
+public class ApiStrategy implements ApplicationModuleDetectionStrategy {
+
+    @Override
+    public Stream<JavaPackage> getModuleBasePackages(JavaPackage rootPackage) {
+        return rootPackage.getDirectSubPackages().stream();
+    }
+
+    @Override
+    public NamedInterfaces detectNamedInterfaces(JavaPackage basePackage, ApplicationModuleInformation information) {
+        return NamedInterfaces.of(List.of(NamedInterface.unnamed(basePackage)))
+                .and(NamedInterface.of("api", basePackage, type -> type.getSimpleName().endsWith("Api")));
+    }
+}
+----
+
+[cols="2,3"]
+|===
+|Method |Result
+
+|`NamedInterface.of(name, types, filter)`
+|an interface with the given types the filter accepts
+
+|`NamedInterface.of(name, javaPackage, filter)`
+|an interface with the types of the package (and of its sub-packages) the filter accepts
+
+|`NamedInterface.unnamed(basePackage)`
+|the unnamed interface: the public types of the base package
+
+|`NamedInterfaces.of(list)`, `and(NamedInterface...)`, `and(Iterable)`
+|a collection of interfaces; interfaces with the same name are merged
+
+|`NamedInterfaces.builder(basePackage).matching("api", "spi").build()`
+|one interface per matching sub-package, plus the unnamed one
+|===
+
+Where Spring Modulith's methods take ArchUnit's `JavaClass` or its `Classes`, these take `JavaType` and a
+`Collection<JavaType>`. Every module needs its unnamed interface, so start from `NamedInterface.unnamed(basePackage)`
+or from the builder. The interfaces a strategy returns are recorded in the model at build time: `allowedDependencies`
+entries such as `catalog::api` resolve against them and the rules use them.
+
 == Allowed dependencies
 
 `@ApplicationModule(allowedDependencies = ...)` restricts what the module may use:
@@ -130,8 +176,15 @@ and is left out of cycle detection.
 |all named interfaces of the `order` module, without its base package
 
 |`order::**`
-|everything the `order` module exposes (a Quarkus Modulith addition)
+|everything the `order` module exposes: its base package and all its named interfaces
 |===
+
+As in Spring Modulith 2.2, `order::*` and `order::**` are expanded into one allowed dependency per interface they
+stand for. The model, the violation messages and the `META-INF/quarkus-modulith/application-modules.json` the build
+writes therefore list the interfaces, never the wildcard: for a module `order` with the named interfaces `api` and
+`spi`, `order::*` reads `order :: api, order :: spi` and `order::**` reads `order, order :: api, order :: spi`.
+`order::*` on a module without named interfaces allows nothing of that module. An interface listed by several
+entries counts once.
 
 Leaving the attribute out does not restrict dependencies. An explicit empty array allows none. Modules listed in
 `@Modulith(sharedModules = ...)` or `quarkus.modulith.shared-modules` are allowed for every module but themselves.
@@ -141,8 +194,8 @@ Leaving the attribute out does not restrict dependencies. An explicit empty arra
 The analysis reads every class file with ASM, without building a tree, and records the references ArchUnit reports
 for Spring Modulith: supertypes and their type arguments, fields, method and constructor signatures with their type
 arguments, thrown types, type parameter bounds, annotations and their members, and in method bodies field accesses,
-method and constructor calls, method references, `instanceof` checks and class literals. References in lambdas count
-for the method declaring the lambda.
+method and constructor calls, method references, `instanceof` checks, class literals and, since 2.2, the types of
+`catch` clauses, as ArchUnit 1.5.1 reports them. References in lambdas count for the method declaring the lambda.
 
 Each reference to a type of another module gets a kind:
 
@@ -183,7 +236,7 @@ The verification checks, for every module:
   fields. Spring Modulith always applies this rule. Quarkus recommends package-private field injection, so the rule is
   off by default.
 
-The messages are the ones Spring Modulith 2.1.2 uses for the same breach, for example `Module 'order' depends on
+The messages are the ones Spring Modulith 2.2.0 uses for the same breach, for example `Module 'order' depends on
 non-exposed type com.acme.inventory.internal.Stock within module 'inventory'!`, followed by the place of the
 reference.
 
@@ -277,6 +330,9 @@ share the bean. Spring Modulith verifies once per instance.
 class of a bean. With `quarkus.modulith.export.enabled=true` the build also writes the model in Spring Modulith's JSON
 format to `META-INF/quarkus-modulith/application-modules.json`, for tools that read Spring Modulith's file.
 `ApplicationModulesExporter` writes the same JSON from a test.
+
+An `ApplicationModuleIdentifiers` bean lists the module identifiers in dependency order without reading the model.
+The build warns when no application module is detected.
 
 In a native executable `JavaType.reflect()` loads only classes that are registered for reflection (or otherwise
 reachable by name), such as the `@Modulith` type, which the extension registers. The rest of the model works without

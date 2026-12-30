@@ -14,7 +14,7 @@ import io.quarkiverse.modulith.core.ClassLocations;
 import io.quarkiverse.modulith.docs.metadata.DocumentationSource;
 
 /**
- * A fixture application analyzed by Spring Modulith 2.1.2, and the same application analyzed by the Quarkus Modulith
+ * A fixture application analyzed by Spring Modulith 2.2.0, and the same application analyzed by the Quarkus Modulith
  * core and derived through {@link DocumentationModel#of}, with the build-only configuration properties added.
  */
 final class ParityFixture {

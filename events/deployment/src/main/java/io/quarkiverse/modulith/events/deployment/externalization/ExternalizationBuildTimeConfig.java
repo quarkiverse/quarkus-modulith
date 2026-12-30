@@ -1,5 +1,8 @@
 package io.quarkiverse.modulith.events.deployment.externalization;
 
+import java.util.List;
+import java.util.Optional;
+
 import io.quarkiverse.modulith.events.ExternalizationMode;
 import io.quarkus.runtime.annotations.ConfigPhase;
 import io.quarkus.runtime.annotations.ConfigRoot;
@@ -29,4 +32,13 @@ public interface ExternalizationBuildTimeConfig {
      */
     @WithDefault("module-listener")
     ExternalizationMode mode();
+
+    /**
+     * Annotation types of the application that declare routing targets, by fully qualified class name: the
+     * annotations an {@code EventExternalizationConfiguration} bean reads with {@code selectAndRoute}. The build
+     * compiles the routing expressions in the text attributes of these annotations for every event type that carries
+     * one, directly, on a supertype or as a meta-annotation, like it does for {@code @Externalized}. An expression
+     * that is not compiled fails when the event is sent.
+     */
+    Optional<List<String>> routingAnnotations();
 }

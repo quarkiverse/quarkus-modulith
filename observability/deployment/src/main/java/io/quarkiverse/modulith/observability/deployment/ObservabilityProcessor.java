@@ -19,6 +19,7 @@ import org.jboss.jandex.Type;
 import io.quarkiverse.modulith.deployment.ModuleModelBuildItem;
 import io.quarkiverse.modulith.deployment.docs.DocumentationModelBuildItem;
 import io.quarkiverse.modulith.deployment.model.ModuleDescriptor;
+import io.quarkiverse.modulith.observability.runtime.DefaultModulithObservationConvention;
 import io.quarkiverse.modulith.observability.runtime.ModuleEntryInterceptor;
 import io.quarkiverse.modulith.observability.runtime.ModuleEventObserver;
 import io.quarkiverse.modulith.observability.runtime.ModuleObserved;
@@ -64,7 +65,9 @@ class ObservabilityProcessor {
             return Optional.empty();
         }
         beans.produce(AdditionalBeanBuildItem.builder()
-                .addBeanClasses(ModuleObserved.class, ModuleEntryInterceptor.class).build());
+                .addBeanClasses(ModuleObserved.class, ModuleEntryInterceptor.class,
+                        DefaultModulithObservationConvention.class)
+                .build());
         if (tracing) {
             beans.produce(AdditionalBeanBuildItem.builder()
                     .addBeanClasses(RUNTIME + "TracingObserver", RUNTIME + "ModuleIdentifierSpanProcessor").build());
@@ -72,7 +75,7 @@ class ObservabilityProcessor {
         if (metrics) {
             beans.produce(AdditionalBeanBuildItem.builder().addBeanClass(RUNTIME + "TimingObserver").build());
         }
-        return Optional.of(new ObservedTypes(documentation.getModel(), index.getIndex()).compute());
+        return Optional.of(new ObservedTypes(documentation.getModel(), index.getIndex(), index.getComputingIndex()).compute());
     }
 
     @BuildStep
