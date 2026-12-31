@@ -9,9 +9,12 @@ import java.time.Month;
 import java.time.MonthDay;
 import java.time.Year;
 import java.time.YearMonth;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalField;
 import java.time.temporal.WeekFields;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -107,24 +110,34 @@ public class Moments implements Now {
     /**
      * Moves the time forward (or backward, for a negative duration) and publishes the events of every boundary of the
      * configured granularity the time passes on its way forward. Shifting backwards publishes nothing.
+     * <p>
+     * The clock moves with the events, as in Spring Modulith 2.1.3: while the events of a boundary are published,
+     * {@link #now()} is that boundary (plus the real time the shift has taken so far), and after the shift it is the
+     * start plus the whole duration. The clock never goes back while it moves forward.
      *
      * @param duration must not be {@literal null}
      * @return this instance
      */
     synchronized Moments shiftBy(Duration duration) {
         Objects.requireNonNull(duration, "Duration must not be null!");
-        Instant start = instant();
-        shift = shift.plus(duration);
         if (duration.isNegative()) {
+            shift = shift.plus(duration);
             return this;
         }
         ChronoUnit unit = properties.getGranularity().getUnit();
-        LocalDateTime last = toLocal(start.plus(duration)).truncatedTo(unit);
-        LocalDateTime boundary = toLocal(start).truncatedTo(unit).plus(1, unit);
+        Instant reached = instant();
+        Instant end = reached.plus(duration);
+        LocalDateTime last = toLocal(end).truncatedTo(unit);
+        LocalDateTime boundary = toLocal(reached).truncatedTo(unit).plus(1, unit);
         while (!boundary.isAfter(last)) {
+            Instant due = dueAt(boundary, reached);
+            // Add instead of set, so that a shift an observer applied meanwhile is kept
+            shift = shift.plus(Duration.between(reached, due));
+            reached = due;
             publishPassed(boundary);
             boundary = boundary.plus(1, unit);
         }
+        shift = shift.plus(Duration.between(reached, end));
         return this;
     }
 
@@ -155,6 +168,21 @@ public class Moments implements Now {
 
     MomentsProperties getProperties() {
         return properties;
+    }
+
+    /**
+     * The instant the clock shows while the events of the boundary are published. A local time the clock skips (a
+     * spring transition) is due when the clock jumps over it, and a local time the clock repeats (an autumn
+     * transition) is due on the pass the shift is on, so that the clock never goes back and never passes the end of
+     * the shift.
+     */
+    private Instant dueAt(LocalDateTime boundary, Instant reached) {
+        ZoneRules rules = properties.getZoneId().getRules();
+        ZoneOffsetTransition transition = rules.getTransition(boundary);
+        if (Objects.nonNull(transition) && transition.isGap()) {
+            return transition.getInstant();
+        }
+        return ZonedDateTime.ofLocal(boundary, properties.getZoneId(), rules.getOffset(reached)).toInstant();
     }
 
     private LocalDateTime toLocal(Instant instant) {
