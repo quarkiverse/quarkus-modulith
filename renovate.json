@@ -6,6 +6,9 @@
     "schedule:weekly"
   ],
   "baseBranchPatterns": ["$default", "1.x"],
+  "major": {
+    "dependencyDashboardApproval": true
+  },
   "packageRules": [
     {
       "matchBaseBranches": ["main"],
@@ -18,8 +21,85 @@
       "allowedVersions": "/^3\\.40\\./"
     },
     {
-      "matchPackageNames": ["org.apache.maven.plugins:maven-compiler-plugin"],
+      "matchBaseBranches": ["main"],
+      "matchPackageNames": ["io.quarkus:quarkus-bom"],
+      "enabled": true,
+      "allowedVersions": "/^4\\.0\\./",
+      "groupName": "Quarkus"
+    },
+    {
+      "matchPackageNames": ["io.quarkiverse.modulith:**"],
       "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "org.springframework:**",
+        "org.springframework.boot:**",
+        "org.springframework.data:**",
+        "com.jayway.jsonpath:json-path"
+      ],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": ["org.springframework.modulith:**", "org.jmolecules:**"],
+      "groupName": "Spring Modulith"
+    },
+    {
+      "matchPackageNames": ["org.springframework.modulith:**", "org.jmolecules:**"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchBaseBranches": ["1.x"],
+      "matchPackageNames": ["org.springframework.modulith:**"],
+      "allowedVersions": "/^2\\.1\\./"
+    },
+    {
+      "matchBaseBranches": ["1.x"],
+      "matchPackageNames": ["com.tngtech.archunit:**"],
+      "allowedVersions": "/^1\\.4\\./"
+    },
+    {
+      "matchBaseBranches": ["1.x"],
+      "matchPackageNames": ["io.quarkiverse.neo4j:**"],
+      "allowedVersions": "/^6\\./"
+    },
+    {
+      "matchBaseBranches": ["main"],
+      "matchPackageNames": ["io.quarkiverse.neo4j:**"],
+      "allowedVersions": "/^7\\./"
+    },
+    {
+      "matchBaseBranches": ["1.x"],
+      "matchPackageNames": ["io.quarkiverse.artemis:**"],
+      "allowedVersions": "/^3\\./"
+    },
+    {
+      "matchBaseBranches": ["1.x"],
+      "matchPackageNames": ["org.jobrunr:**"],
+      "allowedVersions": "/^9\\.0\\./"
+    },
+    {
+      "matchPackageNames": ["org.eclipse.jgit:**"],
+      "allowedVersions": "/^7\\./"
+    },
+    {
+      "matchPackageNames": ["org.jmolecules.integrations:**"],
+      "allowedVersions": "/^0\\./"
+    },
+    {
+      "matchManagers": ["maven-wrapper"],
+      "matchDepNames": ["maven"],
+      "allowedVersions": "/^3\\.9\\./"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["java-jdk"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": ["io.quarkiverse:quarkiverse-parent"],
+      "dependencyDashboardApproval": false
     }
   ]
 }

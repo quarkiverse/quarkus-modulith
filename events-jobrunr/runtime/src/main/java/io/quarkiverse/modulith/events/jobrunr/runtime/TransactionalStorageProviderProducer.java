@@ -28,9 +28,8 @@ import org.jobrunr.storage.sql.common.SqlStorageProviderFactory;
  * creates them with an {@link IndexedDatabaseCreator}, whose migrations a native image can read.
  * <p>
  * It relies on internals of JobRunr's Quarkus extension ({@code JobRunrRuntimeConfiguration} and the
- * {@code @DefaultBean} storage provider it replaces), tested with {@code org.jobrunr:quarkus-jobrunr} 9.0.4 on
- * Quarkus 3.40 and 4.0.0.CR1. Check this class, and run {@code integration-tests/externalization-jobrunr}, when
- * upgrading JobRunr.
+ * {@code @DefaultBean} storage provider it replaces), tested with {@code org.jobrunr:quarkus-jobrunr} 9.1.1 on
+ * Quarkus 4.0. Check this class, and run {@code integration-tests/externalization-jobrunr}, when upgrading JobRunr.
  */
 @Singleton
 public class TransactionalStorageProviderProducer {
