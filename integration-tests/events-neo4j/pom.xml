@@ -12,10 +12,6 @@
     <name>Quarkus Modulith - Integration Tests - Events Neo4j</name>
     <description>The Neo4j event publication registry: the repository contract on Neo4j, and an application on Dev Services Neo4j</description>
 
-    <properties>
-        <quarkus-neo4j.version>6.8.2</quarkus-neo4j.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
@@ -25,7 +21,6 @@
         <dependency>
             <groupId>io.quarkiverse.neo4j</groupId>
             <artifactId>quarkus-neo4j</artifactId>
-            <version>${quarkus-neo4j.version}</version>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>

@@ -19,7 +19,7 @@ import org.jobrunr.storage.sql.common.migrations.SqlMigrationByZipEntry;
 
 /**
  * Creates and validates JobRunr's tables like JobRunr's {@link DatabaseCreator}, but takes the SQL migrations from the
- * index the build writes instead of listing the migration folders on the class path. In a native image JobRunr 9.0.4
+ * index the build writes instead of listing the migration folders on the class path. In a native image JobRunr 9.1.1
  * lists them through the {@code resource:/resources} file system, which GraalVM 25 rejects, so the application does not
  * start. Like JobRunr, a migration of the database's own folder replaces the common migration of the same name.
  */

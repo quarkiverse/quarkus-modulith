@@ -12,7 +12,6 @@
     <description>Writes module documentation (C4 and UML PlantUML, Mermaid, module canvases) from a plain test</description>
 
     <properties>
-        <jmolecules.version>2.0.1</jmolecules.version>
         <json-path.version>3.0.0</json-path.version>
     </properties>
 
@@ -83,19 +82,16 @@
         <dependency>
             <groupId>org.jmolecules</groupId>
             <artifactId>jmolecules-ddd</artifactId>
-            <version>${jmolecules.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.jmolecules</groupId>
             <artifactId>jmolecules-events</artifactId>
-            <version>${jmolecules.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.jmolecules</groupId>
             <artifactId>jmolecules-hexagonal-architecture</artifactId>
-            <version>${jmolecules.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

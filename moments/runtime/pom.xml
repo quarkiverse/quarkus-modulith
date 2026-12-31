@@ -12,11 +12,6 @@
     <name>Quarkus Modulith - Moments - Runtime</name>
     <description>Passage of time events (second, minute, hour, day, week, month, quarter, year) and a time machine for tests</description>
 
-    <properties>
-        <!-- The version the jmolecules-bom 2025.0.2 of Spring Modulith 2.1.2 manages -->
-        <jmolecules-events.version>2.0.1</jmolecules-events.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
@@ -30,7 +25,6 @@
         <dependency>
             <groupId>org.jmolecules</groupId>
             <artifactId>jmolecules-events</artifactId>
-            <version>${jmolecules-events.version}</version>
         </dependency>
         <!-- Optional: the moment types become (de)serializable when the application uses quarkus-jackson -->
         <dependency>
