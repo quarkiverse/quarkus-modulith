@@ -22,7 +22,7 @@
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-api</artifactId>
-            <version>2.1.2</version>
+            <version>${spring-modulith.version}</version>
             <exclusions>
                 <exclusion>
                     <groupId>*</groupId>

@@ -137,6 +137,8 @@ Set `enable-time-machine` in the test profile:
 
 The `Moments` bean is then a `TimeMachine`, injectable as `TimeMachine`, `Moments` or `Now`. `shiftBy(Duration)` moves the time forward and fires every event of the boundaries it passes, in chronological order, synchronously on the calling thread (module listeners still run as configured, asynchronously by default). A negative duration moves the time backward and fires nothing. `reset()` drops every shift.
 
+The clock moves with the events, as in Spring Modulith 2.1.3: while an event is published, `now()` is the moment that event is due (midnight for the events of a day, the full hour for an `HourHasPassed`) plus the real time the shift has taken so far, and after `shiftBy` returns it is the start plus the whole duration, unless an observer shifted or reset the time machine meanwhile. The clock never goes back while it moves forward: across a spring transition the skipped local times are due when the clock jumps, and across an autumn transition the repeated ones are due on the pass the shift is on. A listener that asks `Now` for the time while it handles a `DayHasPassed` therefore sees the day that has just begun, not the time the test started at. Observers that run asynchronously may see a later moment of the same shift.
+
 [source,java]
 ----
 @QuarkusTest

@@ -58,9 +58,7 @@
     </scm>
 
     <properties>
-        <compiler-plugin.version>3.14.1</compiler-plugin.version>
-        <quarkus.version>3.40.1.2</quarkus.version>
-        <build-helper-plugin.version>3.6.2</build-helper-plugin.version>
+        <quarkus.version>3.40.2.1</quarkus.version>
         <jacoco.version>0.8.16</jacoco.version>
         <dependency-plugin.version>3.11.0</dependency-plugin.version>
         <!-- Set by jacoco:prepare-agent, empty when JaCoCo is skipped -->
@@ -73,8 +71,20 @@
         <argLine>-XX:+EnableDynamicAgentLoading --add-opens=java.base/java.lang.invoke=ALL-UNNAMED</argLine>
         <assertj.version>3.27.7</assertj.version>
         <archunit.version>1.4.2</archunit.version>
-        <!-- JobRunr's Quarkus extension. The same release serves both Quarkus lines. -->
-        <jobrunr.version>9.0.4</jobrunr.version>
+        <!--
+            Spring Modulith and the Spring versions it is built against. The parity tests of core, documenter and
+            deployment and the integration tests run Spring Modulith on the same fixtures. Nothing here reaches
+            applications.
+        -->
+        <spring-modulith.version>2.1.2</spring-modulith.version>
+        <spring-boot.version>4.1.2</spring-boot.version>
+        <spring-framework.version>7.0.9</spring-framework.version>
+        <spring-data.version>4.1.1</spring-data.version>
+        <!-- The Quarkus extensions the stores build on, each on its release line for Quarkus 3.40 -->
+        <jobrunr.version>9.0.5</jobrunr.version>
+        <quarkus-neo4j.version>6.8.3</quarkus-neo4j.version>
+        <!-- The jMolecules versions Spring Modulith 2.1.2 and 2.1.3 manage -->
+        <jmolecules-bom.version>2025.0.2</jmolecules-bom.version>
     </properties>
 
     <dependencyManagement>
@@ -83,6 +93,13 @@
                 <groupId>io.quarkus</groupId>
                 <artifactId>quarkus-bom</artifactId>
                 <version>${quarkus.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.jmolecules</groupId>
+                <artifactId>jmolecules-bom</artifactId>
+                <version>${jmolecules-bom.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -101,6 +118,16 @@
                 <artifactId>quarkus-jobrunr-deployment</artifactId>
                 <version>${jobrunr.version}</version>
             </dependency>
+            <dependency>
+                <groupId>io.quarkiverse.neo4j</groupId>
+                <artifactId>quarkus-neo4j</artifactId>
+                <version>${quarkus-neo4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.quarkiverse.neo4j</groupId>
+                <artifactId>quarkus-neo4j-deployment</artifactId>
+                <version>${quarkus-neo4j.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -118,13 +145,6 @@
                     <version>${quarkus.version}</version>
                 </plugin>
                 <plugin>
-                    <artifactId>maven-compiler-plugin</artifactId>
-                    <version>${compiler-plugin.version}</version>
-                    <configuration>
-                        <parameters>true</parameters>
-                    </configuration>
-                </plugin>
-                <plugin>
                     <groupId>io.quarkus</groupId>
                     <artifactId>quarkus-config-doc-maven-plugin</artifactId>
                     <version>${quarkus.version}</version>
@@ -133,11 +153,6 @@
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
-                </plugin>
-                <plugin>
-                    <groupId>org.codehaus.mojo</groupId>
-                    <artifactId>build-helper-maven-plugin</artifactId>
-                    <version>${build-helper-plugin.version}</version>
                 </plugin>
                 <plugin>
                     <artifactId>maven-dependency-plugin</artifactId>

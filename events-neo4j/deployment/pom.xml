@@ -11,10 +11,6 @@
     <artifactId>quarkus-modulith-events-neo4j-deployment</artifactId>
     <name>Quarkus Modulith - Neo4j - Deployment</name>
 
-    <properties>
-        <quarkus-neo4j.version>6.8.2</quarkus-neo4j.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
@@ -29,7 +25,6 @@
         <dependency>
             <groupId>io.quarkiverse.neo4j</groupId>
             <artifactId>quarkus-neo4j-deployment</artifactId>
-            <version>${quarkus-neo4j.version}</version>
         </dependency>
         <dependency>
             <groupId>io.quarkiverse.modulith</groupId>
